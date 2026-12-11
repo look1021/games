@@ -25,6 +25,12 @@
       }
     },
     {
+      "path": "pages/collection/collection",
+      "style": {
+        "navigationBarTitleText": "卡册"
+      }
+    },
+    {
       "path": "pages/settings/settings",
       "style": {
         "navigationBarTitleText": "设置"

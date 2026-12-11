@@ -22,6 +22,7 @@
     <button class="btn btn--primary" @click="goMap">
       {{ hasProgress ? '继续闯关' : '开始闯关' }}
     </button>
+    <button class="btn" @click="goCollection">卡册</button>
     <button class="btn" @click="goSettings">设置</button>
 
     <text class="home__hint">飞花令起，句句成章</text>
@@ -48,6 +49,10 @@ const hasProgress = computed(() => progressStore.clearedCount > 0)
 
 function goMap(): void {
   uni.navigateTo({ url: '/pages/map/map' })
+}
+
+function goCollection(): void {
+  uni.navigateTo({ url: '/pages/collection/collection' })
 }
 
 function goSettings(): void {

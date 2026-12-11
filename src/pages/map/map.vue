@@ -172,6 +172,11 @@ function openLevel(poemId: string, order: number): void {
   }
 
   &--locked {
+    opacity: 0.4;
+    background: rgba(43, 43, 43, 0.04);
+  }
+
+  &--locked {
     opacity: 0.45;
     background: $c-paper-deep;
   }
