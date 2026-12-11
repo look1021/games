@@ -73,6 +73,19 @@ export interface ImageLinkLevel extends LevelBase {
 
 export type Level = PickLineLevel | FillBlankLevel | MatchPairLevel | ImageLinkLevel
 
+export type HintLevel = 'meaning' | 'eliminate' | 'reveal'
+
+export type HintResult =
+  | { kind: 'text'; text: string }
+  | { kind: 'options'; optionIndexes: number[] }
+  | { kind: 'pairs'; pairs: { left: string; right: string }[] }
+
+export type SkillResult =
+  | { kind: 'reveal'; optionIndexes: number[] }
+  | { kind: 'eliminate'; optionIndexes: number[] }
+  | { kind: 'time'; seconds: number }
+  | { kind: 'skip' }
+
 export interface LevelResult {
   levelId: string
   stars: 1 | 2 | 3
