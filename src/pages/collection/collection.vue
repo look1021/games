@@ -45,10 +45,17 @@
             <text class="skill__type">{{ SKILL_LABEL[detail.skill.type] }}</text>
           </view>
           <text class="skill__desc">{{ detail.skill.desc }}</text>
+          <button class="skill__cast" @click.stop="castSkill">施 展</button>
         </view>
         <text v-else class="detail__tip">再闯 {{ detail.poem.lines.length - detail.collected.length }} 关即可收入卡册</text>
 
         <button class="detail__close" @click="detail = null">收 起</button>
+
+        <view v-if="casting" class="cast">
+          <view class="cast__ring" />
+          <view class="cast__ring cast__ring--late" />
+          <text class="cast__text">令</text>
+        </view>
       </view>
     </view>
   </view>
@@ -88,6 +95,17 @@ const SKILL_LABEL: Record<Skill['type'], string> = {
 const collectionStore = useCollectionStore()
 const progressStore = useProgressStore()
 const detail = ref<AlbumEntry | null>(null)
+const casting = ref(false)
+
+let castTimer: ReturnType<typeof setTimeout> | null = null
+
+function castSkill(): void {
+  casting.value = true
+  if (castTimer) clearTimeout(castTimer)
+  castTimer = setTimeout(() => {
+    casting.value = false
+  }, 1400)
+}
 
 const total = computed(() => cards.length)
 const ownedCount = computed(() => collectionStore.ownedCount)
@@ -110,6 +128,7 @@ const entries = computed<AlbumEntry[]>(() =>
 )
 
 function openDetail(entry: AlbumEntry): void {
+  casting.value = false
   detail.value = entry
 }
 </script>
@@ -253,6 +272,8 @@ function openDetail(entry: AlbumEntry): void {
   justify-content: center;
 
   &__panel {
+    position: relative;
+    overflow: hidden;
     width: 600rpx;
     padding: 48rpx 40rpx;
     border-radius: 24rpx;
@@ -351,6 +372,82 @@ function openDetail(entry: AlbumEntry): void {
     font-size: 22rpx;
     line-height: 1.6;
     color: $c-ink-light;
+  }
+
+  &__cast {
+    margin-top: 20rpx;
+    height: 64rpx;
+    border-radius: $radius-pill;
+    border: 1rpx solid rgba(168, 53, 42, 0.45);
+    background: rgba(168, 53, 42, 0.1);
+    font-family: $font-serif;
+    font-size: 24rpx;
+    letter-spacing: 6rpx;
+    line-height: 64rpx;
+    color: $c-seal;
+
+    &::after {
+      border: none;
+    }
+  }
+}
+
+.cast {
+  position: absolute;
+  left: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(251, 247, 236, 0.55);
+
+  &__ring {
+    position: absolute;
+    width: 180rpx;
+    height: 180rpx;
+    border-radius: 50%;
+    border: 2rpx solid rgba(201, 162, 39, 0.85);
+    animation: cast-ripple 1.2s ease-out forwards;
+
+    &--late {
+      animation-delay: 0.25s;
+      border-color: rgba(168, 53, 42, 0.6);
+    }
+  }
+
+  &__text {
+    font-family: $font-serif;
+    font-size: 96rpx;
+    color: rgba(168, 53, 42, 0.85);
+    animation: cast-seal 1.2s ease-out forwards;
+  }
+}
+
+@keyframes cast-ripple {
+  from {
+    transform: scale(0.4);
+    opacity: 0.9;
+  }
+  to {
+    transform: scale(2.4);
+    opacity: 0;
+  }
+}
+
+@keyframes cast-seal {
+  0% {
+    transform: scale(0.6);
+    opacity: 0;
+  }
+  30% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1.15);
+    opacity: 0;
   }
 }
 </style>
