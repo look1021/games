@@ -15,11 +15,12 @@
       <text class="game__hint-text">{{ hintState.text }}</text>
     </view>
 
-    <view v-if="level && activeComponent" class="game__stage">
-      <component
-        :is="activeComponent"
-        :key="level.id"
-        v-bind="stageProps"
+    <view v-if="level" :key="level.id" class="game__stage">
+      <LevelStage
+        :level="level"
+        :attempt="attempt"
+        :wrong-index="wrongIndex"
+        :hint="hintState"
         @submit="onSubmit"
         @wrong="onWrong"
       />
@@ -59,8 +60,8 @@
 import { computed, reactive, ref } from 'vue'
 import { onLoad, onUnload } from '@dcloudio/uni-app'
 import LevelHeader from '@/components/LevelHeader.vue'
-import { levelComponentMap } from '@/components/game'
 import HintPanel from '@/components/game/HintPanel.vue'
+import LevelStage from '@/components/game/LevelStage.vue'
 import SkillBar from '@/components/game/SkillBar.vue'
 import { createHintState } from '@/components/game/hintState'
 import { poems } from '@/data/poems'
@@ -99,7 +100,6 @@ const poem = computed(() => poems.find(item => item.id === poemId.value) ?? null
 const levels = computed(() => (poem.value ? buildLevels(poem.value, poems) : []))
 const level = computed(() => levels.value[order.value - 1] ?? null)
 const total = computed(() => levels.value.length)
-const activeComponent = computed(() => (level.value ? levelComponentMap[level.value.type] : null))
 const points = computed(() => progressStore.progress.flowerPoints)
 const remaining = computed(() => Math.max(0, timeLimit.value - elapsed.value))
 
@@ -108,14 +108,6 @@ const skillEntries = computed(() =>
     .map(card => ({ card, skill: skills.find(skill => skill.id === card.skillId) }))
     .filter((entry): entry is { card: Card; skill: Skill } => Boolean(entry.skill)),
 )
-
-// 以对象方式透传，避免动态组件对联合类型做交叉校验
-const stageProps = computed(() => ({
-  level: level.value,
-  attempt: attempt.value,
-  wrongIndex: wrongIndex.value,
-  hint: hintState,
-}))
 
 onLoad(options => {
   poemId.value = options?.poemId ?? ''
