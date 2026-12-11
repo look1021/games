@@ -36,12 +36,14 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import type { ImageLinkLevel, MatchPairLevel } from '@/types/game'
 import { hashString, shuffle } from '@/utils/shuffle'
+import type { LevelHintState } from './hintState'
 
 const props = defineProps<{
   level: MatchPairLevel | ImageLinkLevel
+  hint?: LevelHintState
 }>()
 
 const emit = defineEmits<{
@@ -51,6 +53,22 @@ const emit = defineEmits<{
 
 const matched = ref<Record<string, string>>({})
 const activeLeft = ref<string | null>(null)
+const submitted = ref(false)
+
+// 提示或技能锁定的配对直接落入已配对区
+watch(
+  () => props.hint?.lockedPairs ?? [],
+  pairs => {
+    if (!pairs.length) return
+    const next = { ...matched.value }
+    pairs.forEach(pair => {
+      if (!next[pair.left]) next[pair.left] = pair.right
+    })
+    matched.value = next
+    maybeSubmit()
+  },
+  { deep: true },
+)
 
 const leftItems = computed(() => props.level.payload.pairs.map(pair => pair.left))
 const rightItems = computed(() =>
@@ -88,13 +106,17 @@ function selectRight(right: string): void {
 
   matched.value = { ...matched.value, [left]: right }
   activeLeft.value = null
+  maybeSubmit()
+}
 
-  if (Object.keys(matched.value).length === props.level.payload.pairs.length) {
-    emit(
-      'submit',
-      props.level.payload.pairs.map(item => [item.left, matched.value[item.left]]),
-    )
-  }
+function maybeSubmit(): void {
+  if (submitted.value) return
+  if (Object.keys(matched.value).length !== props.level.payload.pairs.length) return
+  submitted.value = true
+  emit(
+    'submit',
+    props.level.payload.pairs.map(item => [item.left, matched.value[item.left]]),
+  )
 }
 </script>
 

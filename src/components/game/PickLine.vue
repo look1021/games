@@ -7,8 +7,12 @@
         v-for="(option, index) in level.payload.options"
         :key="index"
         class="option"
-        :class="{ 'option--wrong': wrongIndex === index }"
-        @click="$emit('submit', index)"
+        :class="{
+          'option--wrong': wrongIndex === index,
+          'option--disabled': hint?.disabledOptions.includes(index),
+          'option--revealed': hint?.revealedOptions.includes(index),
+        }"
+        @click="pick(index)"
       >
         <text class="option__text">{{ option }}</text>
       </view>
@@ -18,13 +22,20 @@
 
 <script setup lang="ts">
 import type { PickLineLevel } from '@/types/game'
+import type { LevelHintState } from './hintState'
 
-defineProps<{
+const props = defineProps<{
   level: PickLineLevel
   wrongIndex?: number
+  hint?: LevelHintState
 }>()
 
-defineEmits<{ (e: 'submit', answer: number): void }>()
+const emit = defineEmits<{ (e: 'submit', answer: number): void }>()
+
+function pick(index: number): void {
+  if (props.hint?.disabledOptions.includes(index)) return
+  emit('submit', index)
+}
 </script>
 
 <style lang="scss" scoped>
@@ -60,6 +71,17 @@ defineEmits<{ (e: 'submit', answer: number): void }>()
   &--wrong {
     border-color: $c-seal;
     animation: shake 0.3s ease;
+  }
+
+  &--disabled {
+    opacity: 0.35;
+    text-decoration: line-through;
+  }
+
+  &--revealed {
+    border-color: $c-gold;
+    background: rgba(201, 162, 39, 0.14);
+    box-shadow: 0 0 0 2rpx rgba(201, 162, 39, 0.35);
   }
 
   &__text {

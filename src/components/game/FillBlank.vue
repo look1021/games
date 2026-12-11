@@ -21,7 +21,8 @@
         v-for="(char, index) in level.payload.optionPool"
         :key="`${char}-${index}`"
         class="tile"
-        @click="pushChar(char)"
+        :class="{ 'tile--disabled': hint?.disabledOptions.includes(index) }"
+        @click="pushChar(char, index)"
       >
         <text class="tile__text">{{ char }}</text>
       </view>
@@ -34,10 +35,12 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import type { FillBlankLevel } from '@/types/game'
+import type { LevelHintState } from './hintState'
 
 const props = defineProps<{
   level: FillBlankLevel
   attempt: number
+  hint?: LevelHintState
 }>()
 
 const emit = defineEmits<{ (e: 'submit', answer: string[]): void }>()
@@ -63,8 +66,9 @@ const tokens = computed(() => {
 
 const complete = computed(() => picked.value.length === props.level.payload.blankAnswers.length)
 
-function pushChar(char: string): void {
+function pushChar(char: string, index: number): void {
   if (complete.value) return
+  if (props.hint?.disabledOptions.includes(index)) return
   picked.value.push(char)
 }
 
@@ -165,6 +169,11 @@ function submit(): void {
 
   &:active {
     background: $c-paper-deep;
+  }
+
+  &--disabled {
+    opacity: 0.3;
+    text-decoration: line-through;
   }
 
   &__text {
