@@ -1,0 +1,16 @@
+{
+  "pages": [
+    {
+      "path": "pages/index/index",
+      "style": {
+        "navigationBarTitleText": "飞花令"
+      }
+    }
+  ],
+  "globalStyle": {
+    "navigationBarTextStyle": "black",
+    "navigationBarTitleText": "飞花令",
+    "navigationBarBackgroundColor": "#F5EFE0",
+    "backgroundColor": "#F5EFE0"
+  }
+}
