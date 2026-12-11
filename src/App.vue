@@ -16,4 +16,11 @@ onHide(() => {
   console.log('App Hide')
 })
 </script>
-<style></style>
+<style lang="scss">
+page {
+  background-color: $c-paper;
+  color: $c-ink;
+  font-family: $font-serif;
+  -webkit-font-smoothing: antialiased;
+}
+</style>
