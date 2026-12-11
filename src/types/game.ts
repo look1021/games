@@ -31,6 +31,8 @@ export interface Skill {
   desc: string
   /** 效果量：time 为秒数，eliminate 为排除项数，reveal/skip 为次数 */
   power: number
+  /** time 类技能的作用方式：延长上限或暂停计时 */
+  mode?: 'extend' | 'pause'
   cooldownPerLevel: number
 }
 
@@ -83,7 +85,7 @@ export type HintResult =
 export type SkillResult =
   | { kind: 'reveal'; optionIndexes: number[] }
   | { kind: 'eliminate'; optionIndexes: number[] }
-  | { kind: 'time'; seconds: number }
+  | { kind: 'time'; seconds: number; mode: 'extend' | 'pause' }
   | { kind: 'skip' }
 
 export interface LevelResult {

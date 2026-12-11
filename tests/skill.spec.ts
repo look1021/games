@@ -26,10 +26,10 @@ describe('skill', () => {
     expect(result).toEqual({ kind: 'reveal', optionIndexes: [2] })
   })
 
-  it('计时类技能返回秒数', () => {
+  it('计时类技能返回秒数与作用方式', () => {
     const skill = skillOf('time')
     const result = applySkill(skill, { correctIndexes: [], wrongIndexes: [] })
-    expect(result).toEqual({ kind: 'time', seconds: skill.power })
+    expect(result).toEqual({ kind: 'time', seconds: skill.power, mode: skill.mode })
   })
 
   it('跳过类技能返回 skip', () => {

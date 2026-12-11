@@ -16,7 +16,7 @@ export function applySkill(skill: Skill, context: SkillContext): SkillResult {
     case 'reveal':
       return { kind: 'reveal', optionIndexes: context.correctIndexes.slice(0, skill.power) }
     case 'time':
-      return { kind: 'time', seconds: skill.power }
+      return { kind: 'time', seconds: skill.power, mode: skill.mode ?? 'extend' }
     case 'skip':
       return { kind: 'skip' }
   }

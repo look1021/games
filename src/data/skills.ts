@@ -15,6 +15,7 @@ export const skills: Skill[] = [
     type: 'time',
     desc: '答题时间上限增加 30 秒',
     power: 30,
+    mode: 'extend',
     cooldownPerLevel: 1,
   },
   {
@@ -39,6 +40,7 @@ export const skills: Skill[] = [
     type: 'time',
     desc: '暂停计时 20 秒',
     power: 20,
+    mode: 'pause',
     cooldownPerLevel: 1,
   },
 ]

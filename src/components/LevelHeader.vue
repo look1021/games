@@ -3,7 +3,7 @@
     <view class="header__top">
       <text class="header__back" @click="$emit('back')">‹</text>
       <text class="header__title">{{ title }}</text>
-      <text class="header__timer">{{ timeText }}</text>
+      <text class="header__timer" :class="{ 'header__timer--danger': isUrgent }">{{ timeText }}</text>
     </view>
 
     <view class="header__sub">
@@ -26,15 +26,22 @@ const props = defineProps<{
   total: number
   wrongCount: number
   elapsed: number
+  limit?: number
 }>()
 
 defineEmits<{ (e: 'back'): void }>()
 
 const percent = computed(() => `${Math.min(100, Math.round((props.order / props.total) * 100))}%`)
 
+const remaining = computed(() =>
+  typeof props.limit === 'number' ? Math.max(0, props.limit - props.elapsed) : props.elapsed,
+)
+
+const isUrgent = computed(() => typeof props.limit === 'number' && remaining.value <= 20)
+
 const timeText = computed(() => {
-  const minutes = Math.floor(props.elapsed / 60)
-  const seconds = props.elapsed % 60
+  const minutes = Math.floor(remaining.value / 60)
+  const seconds = remaining.value % 60
   return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`
 })
 </script>
@@ -67,6 +74,11 @@ const timeText = computed(() => {
     letter-spacing: 2rpx;
     color: $c-ink-light;
     font-variant-numeric: tabular-nums;
+
+    &--danger {
+      color: $c-seal;
+      font-weight: 600;
+    }
   }
 
   &__sub {
