@@ -13,6 +13,18 @@
       }
     },
     {
+      "path": "pages/game/game",
+      "style": {
+        "navigationBarTitleText": "闯关"
+      }
+    },
+    {
+      "path": "pages/result/result",
+      "style": {
+        "navigationBarTitleText": "结算"
+      }
+    },
+    {
       "path": "pages/settings/settings",
       "style": {
         "navigationBarTitleText": "设置"

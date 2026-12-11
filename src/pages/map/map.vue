@@ -24,8 +24,8 @@
           v-for="(cleared, index) in row.cleared"
           :key="index"
           class="level"
-          :class="{ 'level--cleared': cleared }"
-          @click="openLevel(row.poem.title, index + 1)"
+          :class="{ 'level--cleared': cleared, 'level--locked': row.locked[index] }"
+          @click="openLevel(row.poem.id, index + 1)"
         >
           <text class="level__index">{{ levelNames[index] }}</text>
         </view>
@@ -51,14 +51,21 @@ const rows = computed(() =>
     return {
       poem,
       cleared,
+      locked: cleared.map(
+        (_, index) => index > 0 && !progressStore.isLevelCleared(`${poem.id}-${index}`),
+      ),
       count: cleared.filter(Boolean).length,
       completed: progressStore.progress.completedPoems.includes(poem.id),
     }
   }),
 )
 
-function openLevel(title: string, order: number): void {
-  uni.showToast({ title: `《${title}》第 ${order} 关即将开放`, icon: 'none' })
+function openLevel(poemId: string, order: number): void {
+  if (order > 1 && !progressStore.isLevelCleared(`${poemId}-${order - 1}`)) {
+    uni.showToast({ title: '先通过上一关', icon: 'none' })
+    return
+  }
+  uni.navigateTo({ url: `/pages/game/game?poemId=${poemId}&order=${order}` })
 }
 </script>
 
@@ -162,6 +169,11 @@ function openLevel(title: string, order: number): void {
     .level__index {
       color: $c-seal;
     }
+  }
+
+  &--locked {
+    opacity: 0.45;
+    background: $c-paper-deep;
   }
 }
 </style>
