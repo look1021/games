@@ -129,8 +129,10 @@ cp -R /tmp/ffpg-template/. /workspace/
 
 # 3) 回到仓库安装依赖
 cd /workspace
-npm install
+npm install --legacy-peer-deps
 ```
+
+> `--legacy-peer-deps` 必须带：pinia 的可选 peer `@vue/composition-api` 与 Vue 3.4 冲突，不带会报 `ERESOLVE`。仓库根目录已提供 `.npmrc`，后续 `npm install` 会自动带上。
 
 **Windows（PowerShell）对应写法**：
 
@@ -139,7 +141,7 @@ cd $env:TEMP
 npx degit dcloudio/uni-preset-vue#vite-ts ffpg-template
 Copy-Item -Path .\ffpg-template\* -Destination C:\path\to\workspace -Recurse -Force
 cd C:\path\to\workspace
-npm install
+npm install --legacy-peer-deps
 ```
 
 ### 4.2 若网络拉不到模板（手工兜底）
@@ -164,9 +166,11 @@ npm install
 安装命令（模板缺失时补装）：
 
 ```bash
-npm i pinia
-npm i -D sass typescript vue-tsc vitest
+npm i pinia@2.1.7 --legacy-peer-deps
+npm i -D sass vitest@1.6.0 @types/node@18
 ```
+
+> 版本必须锁定：uni-app 预设使用 Vite 5.2.8，新版 vitest 要求 Vite 6+；TS 4.9 无法解析新版 `@types/node` 语法。
 
 ---
 
