@@ -1,0 +1,9 @@
+{
+  "navigationBarTitleText": "闯关",
+  "usingComponents": {
+    "level-header": "../../components/LevelHeader",
+    "level-stage": "../../components/game/LevelStage",
+    "hint-panel": "../../components/game/HintPanel",
+    "skill-bar": "../../components/game/SkillBar"
+  }
+}

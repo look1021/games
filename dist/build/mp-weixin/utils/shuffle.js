@@ -1,0 +1,1 @@
+"use strict";exports.shuffle=function(t,e){const n=function(t){let e=t||1;return()=>(e=Math.imul(e,1664525)+1013904223>>>0,e/4294967296)}("number"==typeof e?e:function(t){let e=2166136261;for(let n=0;n<t.length;n++)e^=t.charCodeAt(n),e=Math.imul(e,16777619);return e>>>0}(e)),r=t.slice();for(let o=r.length-1;o>0;o--){const t=Math.floor(n()*(o+1)),e=r[o];r[o]=r[t],r[t]=e}return r};

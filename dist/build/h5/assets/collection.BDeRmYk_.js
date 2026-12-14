@@ -1,0 +1,1 @@
+import{j as o}from"./index-Cz6hRWJ6.js";import{C as r}from"./_plugin-vue_export-helper.B5v-Apl6.js";import{u as e}from"./progress.sGaBVKQ4.js";const s=o("collection",{getters:{ownedCount:()=>e().progress.ownedCards.length,totalCount:()=>r.length,cards(){const o=e().progress.ownedCards;return r.map(r=>({...r,owned:o.includes(r.id)}))}}});export{s as u};

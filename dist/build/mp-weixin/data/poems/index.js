@@ -1,0 +1,1 @@
+"use strict";const e=require("./jingyesi.js"),i=require("./chunxiao.js"),n=require("./dengguanquelou.js"),u=require("./yonge.js"),r=require("./jiangxue.js"),s=[e.jingyesi,i.chunxiao,n.dengguanquelou,u.yonge,r.jiangxue];exports.POEMS=s,exports.findPoem=function(e){return s.find(i=>i.id===e)};

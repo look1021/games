@@ -1,0 +1,21 @@
+/* 飞花令 · 国风配色与基础变量 */
+
+/* 色彩：宣纸、淡纸、墨、淡墨、朱砂、黛青、泥金 */
+$c-paper: #f4efe3;
+$c-paper-deep: #e8dfcc;
+$c-ink: #2b2b2b;
+$c-ink-light: #6b6357;
+$c-seal: #b03a2e;
+$c-dai: #3c4a52;
+$c-gold: #b8893b;
+
+/* 字体 */
+$font-serif: 'Songti SC', 'STSong', 'Noto Serif SC', 'Source Han Serif SC', serif;
+
+/* 圆角与描边 */
+$radius-card: 20rpx;
+$radius-pill: 999rpx;
+$border-hairline: 1rpx;
+
+/* 阴影 */
+$shadow-card: 0 8rpx 24rpx rgba(43, 43, 43, 0.08);

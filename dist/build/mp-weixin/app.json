@@ -1,0 +1,17 @@
+{
+  "pages": [
+    "pages/index/index",
+    "pages/map/map",
+    "pages/game/game",
+    "pages/result/result",
+    "pages/collection/collection",
+    "pages/settings/settings"
+  ],
+  "window": {
+    "navigationBarTextStyle": "black",
+    "navigationBarTitleText": "飞花令",
+    "navigationBarBackgroundColor": "#F4EFE3",
+    "backgroundColor": "#F4EFE3"
+  },
+  "usingComponents": {}
+}
