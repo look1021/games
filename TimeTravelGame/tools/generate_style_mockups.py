@@ -21,7 +21,7 @@ os.makedirs(STYLE_DIR, exist_ok=True)
 ROWS_V1 = ["....FFF", "....MFF", "....FFF", "....FFF", "....FFF", "...FFFF", "....FFF", "..FFFFF", "...FFFF"]
 
 
-def finish_portrait(c, name, title, desc, right="逻辑 720×1280 · 2× 超采样"):
+def finish_portrait(c, name, title, desc, right="720×1280 · 2× 超采样"):
     """720×1280 逻辑画布 → 1080×1920 + 72px 说明条。"""
     art = c.img.resize((1080, 1920), Image.LANCZOS)
     out = Image.new("RGB", (1080, 1992), (4, 6, 15))
@@ -45,14 +45,27 @@ def add_caption(img, w, y0, h, title, desc, right="", base=30):
     d.rectangle([0, y0, w, y0 + h], fill=(4, 6, 15))
     d.line([(0, y0), (w, y0)], fill=(40, 50, 84), width=1)
     f1 = get_font("sans", "bold", base)
-    f2 = get_font("sans", "regular", base - 6)
     d.text((base, y0 + h / 2), title, font=f1, fill=rgba(C["gold"], 1.0), anchor="lm")
     tw = f1.getlength(title)
     d.line([(base + tw + 12, y0 + 14), (base + tw + 12, y0 + h - 14)], fill=rgba(C["gold"], 0.35), width=2)
-    d.text((base + tw + 26, y0 + h / 2), desc, font=f2, fill=rgba(C["text"], 0.86), anchor="lm")
+    desc_x = base + tw + 26
+    rw = 0
     if right:
         f3 = get_font("sans", "regular", base - 10)
+        rw = f3.getlength(right)
         d.text((w - base, y0 + h / 2), right, font=f3, fill=rgba(C["text_dim"], 0.85), anchor="rm")
+    limit = w - base - (rw + 18 if right else 0) - desc_x
+    fs = base - 6
+    f2 = get_font("sans", "regular", fs)
+    while fs > 16 and f2.getlength(desc) > limit:
+        fs -= 1
+        f2 = get_font("sans", "regular", fs)
+    if f2.getlength(desc) > limit:
+        t = desc
+        while t and f2.getlength(t + "…") > limit:
+            t = t[:-1]
+        desc = t + "…"
+    d.text((desc_x, y0 + h / 2), desc, font=f2, fill=rgba(C["text"], 0.86), anchor="lm")
 
 
 def cells_from_rows(rows):
@@ -141,7 +154,7 @@ def scene_merge():
     status_text(c, "Lv.1 · 产出 ×1")
     finish_portrait(c, "02-merge-scene.png",
                     "02 · 合成界面 MergeScene",
-                    "第一卷强制引导 T4（目标式自由合成）：母体「闪电」已解冻 · 选中 Lv2「星尘」· 26 个冰冻格 · 卡片按钮未解锁",
+                    "引导 T4：母体闪电已解冻 · 选中 Lv2 星尘 · 26 个冰冻格",
                     "逻辑 720×1280 · 2× 超采样")
 
 
@@ -244,7 +257,7 @@ def scene_cards():
     status_text(c, "Lv.3 · 产出 ×2")
     finish_portrait(c, "03-card-scene.png",
                     "03 · 卡片界面 CardScene",
-                    "第一卷完成：4 张卡片（宇宙大爆炸 / 太阳系 / 银河系 / 地球）全部点亮 · 2 列网格 324×430 · 右上角稀有度星标",
+                    "第一卷完成：4 卡全亮 · 2 列网格 · 稀有度星标",
                     "逻辑 720×1280 · 2× 超采样")
 
 
@@ -337,8 +350,8 @@ def scene_card_detail():
     c.text(524, 1158, "已集齐本卷，将折算 20 金币 + 5 宝石（默认）", 12, rgba(C["text_dim"], 0.9), anchor="mm")
     finish_portrait(c, "04-card-detail.png",
                     "04 · 卡片详情弹窗 CardDetailModal",
-                    "地球卡：主图 260×260 · 3 个时间线碎片（熔融地表 / 原始海洋 / 原始大气）· 右上角冗余碎片角标 · 右下「冗余碎片合成」按钮",
-                    "逻辑 720×1280 · 2× 超采样")
+                    "地球卡：主图 · 3 碎片 · 冗余 3/3 · 冗余碎片合成按钮",
+                    "")
 
 
 # ============================================================
@@ -455,8 +468,8 @@ def scene_map():
     status_text(c, "Lv.3 · 产出 ×2")
     finish_portrait(c, "05-map-scene.png",
                     "05 · 背景界面 MapScene",
-                    "第一卷地图 100% 揭示（初始相机 540,110）：宇宙大爆炸 → 银河系 → 太阳系 → 地球 · 底部时间轴 3 个小卷节点 · 卷页签 · 首次拖动提示",
-                    "逻辑 720×1280 · 2× 超采样")
+                    "第一卷地图 100% 揭示 · 4 地标 + 时间轴 + 卷页签",
+                    "720×1280 · 2× 超采样")
 
 
 # ============================================================
@@ -787,7 +800,7 @@ def scene_tutorial():
 
     finish_landscape(c, "06-tutorial-flow.png", 1600, 860,
                      "06 · 引导分镜 Tutorial Flow",
-                     "第一卷「星球诞生」强制引导 T0–T3：唤醒种子 → 闪电解封母体 → 选中碎石子 → 冰冻格解冻合成 Lv2 星尘",
+                     "第一卷引导 T0–T3：唤醒种子 → 闪电解封 → 选中碎石子 → 冰冻格解冻合成星尘",
                      right="对应 §8.5 / §10.2 · 2× 超采样")
 
 
