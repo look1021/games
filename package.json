@@ -1,0 +1,33 @@
+{
+  "name": "time-travel-game",
+  "private": true,
+  "version": "0.1.0",
+  "description": "时间漫步 TimeTravelGame — 合成进化小游戏（Web / 安卓 / 微信小程序）",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1 --port 5173",
+    "build": "vite build",
+    "preview": "vite preview --host 127.0.0.1 --port 4173",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:e2e": "node scripts/e2e.mjs",
+    "build:weapp": "node scripts/build-weapp.mjs",
+    "build:android": "node scripts/build-android.mjs",
+    "android:add": "npx cap add android",
+    "android:sync": "npm run build && npx cap sync android"
+  },
+  "dependencies": {
+    "@capacitor/android": "^6.2.1",
+    "@capacitor/core": "^6.2.1"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^6.2.1",
+    "@playwright/test": "^1.49.1",
+    "@types/node": "^22.10.2",
+    "esbuild": "^0.24.2",
+    "typescript": "^5.7.2",
+    "vite": "^6.0.7",
+    "vitest": "^2.1.8"
+  }
+}
