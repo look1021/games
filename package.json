@@ -1,0 +1,30 @@
+{
+  "name": "lumen-world-tree",
+  "private": true,
+  "version": "1.0.0",
+  "description": "《拾光·世界树》—— 以合成与复苏世界树为核心玩法的卡牌小游戏（Web / 微信小游戏 / Android）",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1 --port 5173",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --host 127.0.0.1 --port 4173",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "e2e": "playwright test",
+    "build:web": "npm run build",
+    "build:weapp": "node scripts/build-weapp.mjs",
+    "verify:weapp": "node scripts/verify-weapp.mjs",
+    "build:android": "node scripts/build-android.mjs",
+    "build:all": "npm run build:web && npm run build:weapp && npm run build:android",
+    "serve:dist": "node scripts/serve.mjs"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.56.0",
+    "@types/node": "^24.0.0",
+    "esbuild": "^0.25.0",
+    "typescript": "~5.9.0",
+    "vite": "^7.1.0",
+    "vitest": "^3.2.0"
+  }
+}

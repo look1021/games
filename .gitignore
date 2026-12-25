@@ -1,0 +1,12 @@
+node_modules/
+dist/
+test-results/
+playwright-report/
+.artifacts/
+*.log
+.DS_Store
+android-sdk/
+.gradle/
+android/build/
+*.keystore
+!scripts/debug.keystore
