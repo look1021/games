@@ -10,7 +10,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from mockup_lib import Canvas, C, rgba, mix, get_font
 from mockup_icons import icon, Tile, ic_snow
 from mockup_tree import draw_tree, spark
-from mockup_ui import (space_bg, glass, pill, gold_button, topbar, volume_bar, hint_bar,
+from mockup_ui import (space_bg, glass, pill, gold_button, topbar, plus_badge, volume_bar, hint_bar,
                        bottom_nav, status_text, board, grid_cell, cell_rect, nav_glyph)
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -126,7 +126,7 @@ def task_panel(c, tasks):
 def scene_merge():
     c = Canvas(720, 1280, s=2)
     space_bg(c, seed=11)
-    topbar(c, gold=0, energy=17, emax=30, gems=30, level=1, countdown="01:32 后 +1")
+    topbar(c, gold=0, energy=27, emax=40, gems=30, level=1, countdown="00:42 后 +1")
     volume_bar(c, "第一卷", "星球诞生", cur=1, total=3, done=0)
     tree_panel(c, stage=0, title="世界树 · 黑暗种子")
     task_panel(c, [dict(icon_name="earth", title="地球图案", progress="0/1",
@@ -220,9 +220,9 @@ def card_tile(c, x, y, name, sub, icon_name, stars, glow_color, collected=True, 
            13, rgba(C["gold"], 0.95) if collected else rgba(C["text_dim"], 0.9), anchor="mm")
 
 
-def card_scene_ui(c, gold=248, energy=26, emax=34, gems=110, level=3, active_tab=0):
+def card_scene_ui(c, gold=248, energy=36, emax=48, gems=110, level=3, active_tab=0):
     topbar(c, gold=gold, energy=energy, emax=emax, gems=gems, level=level,
-           countdown="01:12 后 +1", level_ready=True)
+           countdown="00:24 后 +1", level_ready=True)
     c.text(24, 115, "卡片图鉴", 24, C["text"], kind="serif", weight="bold", anchor="lm")
     # 卷页签
     tabs = [("第一卷 4/4", True), ("第二卷 0/8", False)]
@@ -254,7 +254,7 @@ def scene_cards():
     for i, (name, sub, ic, stars, glow, (x, y)) in enumerate(cards):
         card_tile(c, x, y, name, sub, ic, stars, glow, collected=True, index=i)
     bottom_nav(c, active="cards", cards_unlocked=True)
-    status_text(c, "Lv.3 · 产出 ×2")
+    status_text(c, "Lv.3 · 产出 ×1")
     finish_portrait(c, "03-card-scene.png",
                     "03 · 卡片界面 CardScene",
                     "第一卷完成：4 卡全亮 · 2 列网格 · 稀有度星标",
@@ -431,7 +431,7 @@ def scene_map():
     c.line([(40, ty + 2), (96, ty + 2)], rgba(C["gold"], 0.0), width=1)
 
     # 叠加 UI
-    topbar(c, gold=248, energy=26, emax=34, gems=110, level=3, countdown="01:12 后 +1", dim=True)
+    topbar(c, gold=248, energy=36, emax=48, gems=110, level=3, countdown="00:24 后 +1", dim=True)
     c.text(24, 115, "背景地图", 24, C["text"], weight="bold", anchor="lm")
     tabs = [("第一卷 星球诞生", True), ("第二卷 生命的诞生", False), ("第三卷 · 敬请期待", False)]
     tx = 170
@@ -465,7 +465,7 @@ def scene_map():
     icon(c, "hand", 282, 1109, 24)
     c.text(302, 1109, "拖动查看时间线", 15, C["text"], anchor="lm")
     bottom_nav(c, active="map", cards_unlocked=True)
-    status_text(c, "Lv.3 · 产出 ×2")
+    status_text(c, "Lv.3 · 产出 ×1")
     finish_portrait(c, "05-map-scene.png",
                     "05 · 背景界面 MapScene",
                     "第一卷地图 100% 揭示 · 4 地标 + 时间轴 + 卷页签",
@@ -503,7 +503,7 @@ def scene_guide():
     c.text(56, 62, "《拾光·世界树》V2 · 界面风格规范", 40, C["gold"], kind="serif", weight="bold", anchor="lm")
     c.text(56, 108, "深空夜幕 · 曦金微光 · 冰封星尘 · 玻璃拟态 · Canvas 2D 程序化绘制", 19,
            rgba(C["text_dim"], 0.95), anchor="lm")
-    c.text(1544, 68, "Style Guide · V2.0", 17, rgba(C["gold"], 0.9), weight="bold", anchor="rm")
+    c.text(1544, 68, "Style Guide · V2.1", 17, rgba(C["gold"], 0.9), weight="bold", anchor="rm")
     c.text(1544, 96, "逻辑 720×1280（9:16）· 图标零外部素材", 14, rgba(C["text_dim"], 0.85), anchor="rm")
     c.line([(56, 136), (1544, 136)], rgba(C["gold"], 0.22), width=1.2)
 
@@ -534,7 +534,7 @@ def scene_guide():
         ("世界树 · 星球诞生", 34, C["gold"], "serif", "bold", "Noto Serif CJK SC Bold · 30–34 · 标题 / 卷名 / 卡名"),
         ("地球图案 0/1   Lv.3   1,280   ×2", 24, C["text"], "serif", "bold", "Noto Sans CJK SC Bold · 22–26 · 资源 / 按钮 / 任务"),
         ("继续合成：两块同类同级升一级。", 18, C["text"], "sans", "regular", "Noto Sans CJK SC Regular · 18–22 · 正文 / 提示"),
-        ("01:32 后 +1  ·  冗余碎片：3  ·  已收集 · 点击查看碎片", 15, C["text_dim"], "sans", "regular", "14–16 · 角标 / 倒计时 / 冗余数"),
+        ("00:42 后 +1  ·  冗余碎片：3  ·  已收集 · 点击查看碎片", 15, C["text_dim"], "sans", "regular", "14–16 · 角标 / 倒计时 / 冗余数"),
     ]
     for i, (txt, sz, col, kind, wt, note) in enumerate(typo):
         y = 220 + i * 46
@@ -551,23 +551,21 @@ def scene_guide():
     # 按钮样例
     gold_button(c, 356, 472, 620, 540, "冗余碎片合成", size=22, r=34)
     gold_button(c, 356, 554, 620, 616, "冗余碎片合成（不可用）", size=18, r=31, enabled=False)
-    # 胶囊样例（资源）
+    # 胶囊样例（资源）：能量 / 宝石图标左侧带 28×28 金色「+」徽标
     icon(c, "coin", 660, 492, 28)
     c.text(682, 492, "1,280", 19, C["text"], weight="bold", anchor="lm")
     c.rrect(764, 480, 814, 506, 13, fill=rgba(C["gold"], 0.16), outline=rgba(C["gold"], 0.35), width=0.8)
     c.text(789, 493, "Lv.3", 13, C["gold"], weight="bold", anchor="mm")
-
-    icon(c, "energy", 846, 492, 28)
-    c.text(868, 492, "26/34", 19, C["text"], weight="bold", anchor="lm")
-    icon(c, "gem", 956, 492, 28)
-    c.text(978, 492, "110", 19, C["text"], weight="bold", anchor="lm")
-    c.ell(1042, 492, 11, 11, fill=C["gold"])
-    c.line([(1036, 492), (1048, 492)], C["ink"], width=2)
-    c.line([(1042, 486), (1042, 498)], C["ink"], width=2)
-    glass(c, 1064, 468, 1174, 514, r=23, alpha=0.86, shadow=False, glow=True, glow_a=0.35,
+    plus_badge(c, 840, 492, 28)
+    icon(c, "energy", 878, 492, 28)
+    c.text(896, 492, "36/48", 19, C["text"], weight="bold", anchor="lm")
+    plus_badge(c, 990, 492, 28)
+    icon(c, "gem", 1028, 492, 28)
+    c.text(1046, 492, "110", 19, C["text"], weight="bold", anchor="lm")
+    glass(c, 1104, 468, 1214, 514, r=23, alpha=0.86, shadow=False, glow=True, glow_a=0.35,
           border=rgba(C["gold"], 0.72), bw=1.5)
-    icon(c, "cart", 1094, 491, 26)
-    c.text(1115, 491, "商店", 16, C["gold"], weight="bold", anchor="lm")
+    icon(c, "cart", 1134, 491, 26)
+    c.text(1155, 491, "商店", 16, C["gold"], weight="bold", anchor="lm")
 
     # 页签样例
     c.grad_rrect(660, 524, 797, 558, 17, mix(C["gold"], (255, 255, 255), 0.15), C["gold_deep"])
@@ -583,7 +581,7 @@ def scene_guide():
 
     # 导航按钮样例
     for k, (key, label, on) in enumerate((("merge", "合成", True), ("cards", "卡片", False), ("map", "背景", False))):
-        x0, y0 = 1196 + k * 112, 472
+        x0, y0 = 1222 + k * 112, 472
         x1, y1 = x0 + 96, y0 + 96
         if on:
             lay = c.layer()
@@ -596,12 +594,14 @@ def scene_guide():
             glass(c, x0, y0, x1, y1, r=24, alpha=0.78)
             nav_glyph(c, key, x0 + 48, y0 + 38, 40, rgba(C["text"], 0.92))
             c.text(x0 + 48, y0 + 78, label, 14, rgba(C["text_dim"], 0.95), weight="bold", anchor="mm")
-    c.text(684, 580, "面板：填充 rgba(19,27,61,.82) · 1px 金边 rgba(246,212,138,.35) · 外发光 blur 12 · 圆角 24", 13,
+    c.text(684, 572, "面板：填充 rgba(19,27,61,.82) · 1px 金边 rgba(246,212,138,.35) · 外发光 blur 12 · 圆角 24", 13,
            rgba(C["text_dim"], 0.9), anchor="lm")
-    c.text(684, 604, "按钮：金色渐变 #F6D48A→#D8B56A · 深色字 #221A0C · 圆角 36 · 外发光；不可用：灰蓝 + text-dim", 13,
+    c.text(684, 592, "按钮：金色渐变 #F6D48A→#D8B56A · 深色字 #221A0C · 圆角 36 · 外发光；不可用：灰蓝 + text-dim", 13,
            rgba(C["text_dim"], 0.9), anchor="lm")
-    c.text(684, 628, "投影：黑色 alpha .42 · y+5 · blur 12　|　遮罩 rgba(4,7,18,.72)　|　热区 ≥ 44×44", 13,
+    c.text(684, 612, "投影：黑色 alpha .42 · y+5 · blur 12　|　遮罩 rgba(4,7,18,.72)　|　热区 ≥ 44×44", 13,
            rgba(C["text_dim"], 0.9), anchor="lm")
+    c.text(684, 632, "+ 徽标：能量 / 宝石胶囊图标左侧 28×28 金色圆（热区 44×44）；点 + 分别打开补能窗 / 宝石商店", 13,
+           rgba(C["gold"], 0.92), anchor="lm")
 
     # ---------- 04 图标库 + 棋盘格状态 ----------
     glass(c, 56, 666, 1000, 1024, r=24, alpha=0.62)
@@ -630,7 +630,7 @@ def scene_guide():
         (5, 15, dict(kind="part", icon_name="rock", level=1), "子部件 Lv1"),
         (5, 16, dict(kind="part", icon_name="stardust", level=2, selected=True), "选中态 Lv2"),
         (7, 13, dict(kind="part", icon_name="bigbang", level=3), "Lv3 金星标"),
-        (7, 14, dict(kind="mother", icon_name="lightning"), "母体 -1 能量"),
+        (7, 14, dict(kind="mother", icon_name="lightning", level=4), "母体 · 产出 ×2"),
         (7, 15, dict(kind="part", icon_name="solar", level=4), "Lv4 2 星"),
         (7, 16, dict(kind="part", icon_name="earth", level=5), "Lv5 成品 3 星"),
     ]
@@ -682,11 +682,11 @@ def scene_guide():
 # ============================================================
 # 06 引导分镜（第一卷强制引导 T0–T3，4 帧 360×640）
 # ============================================================
-def tutorial_frame(cells, hint, holes, hand=None, energy=20, seed=13, arrow=None):
+def tutorial_frame(cells, hint, holes, hand=None, energy=30, seed=13, arrow=None):
     """单帧 720×1280 引导画面（高亮挖空 + 金框 + 手指）。"""
     c = Canvas(720, 1280, s=2)
     space_bg(c, seed=seed, star_count=80)
-    topbar(c, gold=0, energy=energy, emax=30, gems=30, level=1, countdown="01:32 后 +1")
+    topbar(c, gold=0, energy=energy, emax=40, gems=30, level=1, countdown="01:00 后 +1")
     volume_bar(c, "第一卷", "星球诞生", cur=1, total=3, done=0)
     tree_panel(c, stage=0, title="世界树 · 黑暗种子")
     task_panel(c, [dict(icon_name="earth", title="地球图案", progress="0/1",
@@ -741,32 +741,32 @@ def scene_tutorial():
     c1 = dict(base)
     c1[(1, 4)] = dict(kind="frozen", icon_name="lightning")
     f1 = tutorial_frame(c1, "黑暗里，有一粒种子。轻触它，唤醒第一道闪电。",
-                        holes=[(124, 184, 228, 288)], hand=(176, 240), energy=20, seed=13)
+                        holes=[(124, 184, 228, 288)], hand=(176, 240), energy=30, seed=13)
 
     # F2 · T1 点击母体闪电（已解封）
     c2 = cells_from_rows(ROWS_V1)
     f2 = tutorial_frame(c2, "闪电解封了！轻触它，消耗 1 能量生成碎石子。",
-                        holes=[(398, 422, 486, 510)], hand=(442, 472), energy=20, seed=14)
+                        holes=[(398, 422, 486, 510)], hand=(442, 472), energy=30, seed=14)
 
     # F3 · T2 选中碎石子
     c3 = dict(base)
     c3[(1, 3)] = dict(kind="part", icon_name="rock", level=1)
     f3 = tutorial_frame(c3, "碎石子出现了。轻触它选中。",
-                        holes=[(316, 422, 404, 510)], hand=(360, 472), energy=19, seed=15)
+                        holes=[(316, 422, 404, 510)], hand=(360, 472), energy=29, seed=15)
 
     # F4 · T3 冰冻格解冻合成 Lv2 星尘
     c4 = dict(base)
     c4[(1, 3)] = dict(kind="part", icon_name="rock", level=1, selected=True)
     f4 = tutorial_frame(c4, "再点那块被冰封的碎石子——冰碎即合成 Lv2 星尘！",
                         holes=[(316, 422, 404, 510), (480, 422, 568, 510)],
-                        hand=(524, 472), energy=19, seed=16,
+                        hand=(524, 472), energy=29, seed=16,
                         arrow=((414, 466), (472, 466)))
 
     frames = [
         (f1, "T0", "T0 · 唤醒种子",
-         "轻触世界树面板中央的金色种子 → 闪电解封棋盘母体 (1,4)，能量保持 20/30。"),
+         "轻触世界树面板中央的金色种子 → 闪电解封棋盘母体 (1,4)，能量保持 30/40。"),
         (f2, "T1", "T1 · 点击母体闪电",
-         "消耗 1 能量（20→19），在距母体最近的空格 (1,3) 生成 Lv1「碎石子」。"),
+         "消耗 1 能量（30→29），在距母体最近的空格 (1,3) 生成 Lv1「碎石子」。"),
         (f3, "T2", "T2 · 选中碎石子",
          "点击 (1,3) 碎石子：金框高亮 + 图标上浮 2px，静候第二次点击。"),
         (f4, "T3", "T3 · 冰冻格解冻合成",

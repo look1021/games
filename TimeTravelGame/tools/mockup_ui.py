@@ -97,7 +97,32 @@ def gold_button(c, x0, y0, x1, y1, label, size=22, r=None, enabled=True, sub=Non
 
 
 # ---------------- 顶部资源栏 ----------------
-def topbar(c, gold=1280, energy=18, emax=34, gems=30, level=3, countdown="01:32 后 +1",
+def plus_badge(c, cx, cy, d=28, alpha=1.0):
+    """金色圆形「+」徽标（能量 / 宝石胶囊图标左侧，基准 28×28）。"""
+    r = d / 2.0
+    # 外发光
+    lay = c.layer()
+    c.ell(cx, cy, r + 1.0, r + 1.0, outline=rgba(C["gold"], 0.40 * alpha), width=2.6, layer=lay)
+    c.compose(lay, blur=3)
+    # 下投影
+    lay = c.layer()
+    c.ell(cx, cy + 1.4, r, r, fill=rgba((0, 0, 0), 0.38 * alpha), layer=lay)
+    c.compose(lay, blur=3)
+    # 纵向渐变金底 + 细高光边
+    c.grad_rrect(cx - r, cy - r, cx + r, cy + r, r,
+                 mix(C["gold"], (255, 255, 255), 0.22), C["gold_deep"],
+                 a_top=int(255 * alpha), a_bot=int(255 * alpha))
+    c.rrect(cx - r, cy - r, cx + r, cy + r, r, outline=rgba((255, 255, 255), 0.35 * alpha), width=0.9)
+    c.arc(cx, cy, r * 0.68, r * 0.68, 205, 325, rgba((255, 255, 255), 0.55 * alpha), width=1.3)
+    # 「+」 深色线 2.4
+    arm = d * 0.23
+    w = 2.4 if d >= 26 else 2.0
+    ink = rgba(C["ink"], alpha)
+    c.line([(cx - arm, cy), (cx + arm, cy)], ink, width=w)
+    c.line([(cx, cy - arm), (cx, cy + arm)], ink, width=w)
+
+
+def topbar(c, gold=0, energy=27, emax=40, gems=30, level=1, countdown="00:42 后 +1",
            energy_low=False, level_ready=False, dim=False):
     a = 0.72 if dim else 1.0
     # 金币胶囊
@@ -111,19 +136,18 @@ def topbar(c, gold=1280, energy=18, emax=34, gems=30, level=3, countdown="01:32 
     else:
         c.rrect(bx0, 36, bx1, 64, 14, fill=rgba(C["gold"], 0.16), outline=rgba(C["gold"], 0.35), width=0.8)
         c.text((bx0 + bx1) / 2, 50, f"Lv.{level}", 14, rgba(C["gold"], 0.95), weight="bold", anchor="mm")
-    # 能量胶囊
+    # 能量胶囊（左端 + 徽标 → 补能窗）
     glass(c, 204, 18, 412, 82, r=32, alpha=0.82 * a, shadow=False, glow=False)
-    icon(c, "energy", 237, 50, 34)
-    c.text(262, 41, f"{energy}/{emax}", 22, rgba(C["danger"] if energy_low else C["text"], a),
+    plus_badge(c, 220, 50, 28, alpha=a)
+    icon(c, "energy", 260, 50, 30, alpha=a)
+    c.text(276, 41, f"{energy}/{emax}", 22, rgba(C["danger"] if energy_low else C["text"], a),
            weight="bold", anchor="lm")
-    c.text(262, 65, countdown if energy < emax else "能量已满", 13, rgba(C["text_dim"], 0.85 * a), anchor="lm")
-    # 宝石胶囊
+    c.text(276, 65, countdown if energy < emax else "能量已满", 13, rgba(C["text_dim"], 0.85 * a), anchor="lm")
+    # 宝石胶囊（左端 + 徽标 → 宝石商店）
     glass(c, 420, 18, 580, 82, r=32, alpha=0.82 * a, shadow=False, glow=False)
-    icon(c, "gem", 453, 50, 34)
-    c.text(478, 50, f"{gems}", 22, rgba(C["text"], a), weight="bold", anchor="lm")
-    c.ell(552, 50, 14, 14, fill=rgba(C["gold"], 0.95))
-    c.line([(545, 50), (559, 50)], C["ink"], width=2.2)
-    c.line([(552, 43), (552, 57)], C["ink"], width=2.2)
+    plus_badge(c, 436, 50, 28, alpha=a)
+    icon(c, "gem", 472, 50, 30, alpha=a)
+    c.text(492, 50, f"{gems}", 22, rgba(C["text"], a), weight="bold", anchor="lm")
     # 购物车按钮
     glass(c, 588, 18, 696, 82, r=32, alpha=0.86 * a, shadow=False, glow=True, glow_a=0.35,
           border=rgba(C["gold"], 0.72), bw=1.5)
@@ -280,7 +304,7 @@ def grid_cell(c, r, ci, kind="empty", icon_name=None, level=1, selected=False,
         c.compose(lay, blur=7)
         c.rrect(x0, y0, x1, y1, 18, fill=rgba(C["bg_panel"], 0.96), outline=rgba(C["gold"], 0.88), width=1.6)
         c.radial_light(cx, cy, 44, C["gold"], strength=0.24, power=2.0)
-        icon(c, icon_name, cx, cy, 54, alpha=alpha_icon)
+        icon(c, icon_name, cx, cy - 2, 52, alpha=alpha_icon)
         # 左上「母体」标
         c.rrect(x0 + 5, y0 + 5, x0 + 41, y0 + 24, 9, fill=rgba(C["gold"], 0.94))
         c.text(x0 + 23, y0 + 14.5, "母体", 12, C["ink"], weight="bold", anchor="mm")
@@ -288,6 +312,11 @@ def grid_cell(c, r, ci, kind="empty", icon_name=None, level=1, selected=False,
         c.rrect(x1 - 37, y0 + 5, x1 - 5, y0 + 24, 9, fill=rgba(C["bg_deep"], 0.72),
                 outline=rgba(C["gold"], 0.45), width=0.8)
         c.text(x1 - 21, y0 + 14.5, "-1", 12, C["gold"], weight="bold", anchor="mm")
+        # 底部居中产出预览 ×N
+        prod = 1 + (level - 1) // 3
+        c.rrect(cx - 15, y1 - 18, cx + 15, y1 - 4, 7, fill=rgba(C["bg_deep"], 0.86),
+                outline=rgba(C["gold"], 0.45), width=0.8)
+        c.text(cx, y1 - 11, f"×{prod}", 12, rgba(C["gold"], 0.98), weight="bold", anchor="mm")
 
 
 def board(c, cells, mother_cell=None):
