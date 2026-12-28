@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#0b1026">
+<title>拾光·世界树 V2.2 试玩</title>
+<link rel="stylesheet" href="./style.css">
+</head>
+<body>
+<div id="viewport">
+  <div id="stage">
+    <div id="stars"></div>
+
+    <!-- 顶部资源栏 -->
+    <div id="topbar">
+      <button class="pill gold" id="btnGold" aria-label="金币与等级">
+        <span class="ico ico-coin"></span>
+        <b id="goldVal">0</b>
+        <em id="lvTag">Lv.1</em>
+      </button>
+      <button class="pill energy" id="btnEnergy" aria-label="能量">
+        <span class="plus" id="plusEnergy">+</span>
+        <span class="ico ico-energy"></span>
+        <span class="energy-text">
+          <b id="energyVal">30/40</b>
+          <small id="energyCd">01:00 后 +1</small>
+        </span>
+      </button>
+      <button class="pill gem" id="btnGem" aria-label="宝石">
+        <span class="plus" id="plusGem">+</span>
+        <span class="ico ico-gem"></span>
+        <b id="gemVal" class="gem-num">30</b>
+      </button>
+      <button class="shop-btn" id="btnShop" aria-label="商店">
+        <span class="ico ico-cart"></span>
+      </button>
+    </div>
+
+    <!-- 卷进度 -->
+    <div id="volumeBar">
+      <div class="vol-title">
+        <span class="vol-name" id="volName">第一卷 · 星球诞生</span>
+        <span class="vol-sub" id="volSub">1-1 星云凝聚 / 3 小卷</span>
+      </div>
+      <div class="vol-right">
+        <span id="volText">1-1 / 3 小卷</span>
+        <i class="dot on"></i><i class="dot"></i><i class="dot"></i>
+      </div>
+    </div>
+
+    <!-- 当前任务 / 世界树面板（点击打开任务列表） -->
+    <div id="panel" role="button" aria-label="当前任务，点击查看任务列表">
+      <div class="tree">
+        <div class="tree-glow"></div>
+        <svg viewBox="0 0 64 78" width="62" height="76" aria-hidden="true">
+          <path d="M32 76 V40" stroke="#c9a35a" stroke-width="5" stroke-linecap="round"/>
+          <path d="M32 52 L20 38 M32 46 L45 33" stroke="#c9a35a" stroke-width="3.4" stroke-linecap="round"/>
+          <circle cx="32" cy="24" r="15" fill="#3f8f5a" opacity=".85"/>
+          <circle cx="20" cy="32" r="10" fill="#57b06d" opacity=".85"/>
+          <circle cx="45" cy="30" r="10" fill="#57b06d" opacity=".85"/>
+          <circle cx="32" cy="22" r="5" fill="#ffe9a8" opacity=".95"/>
+        </svg>
+      </div>
+      <div class="panel-info">
+        <div class="panel-title">主线任务 <span id="taskTag">0/6</span><em class="panel-more">查看列表 ›</em></div>
+        <div class="panel-desc" id="taskDesc">点亮冰冻碎石子，合成到「太阳系」</div>
+        <div class="bar"><i id="taskBar" style="width:0%"></i></div>
+      </div>
+    </div>
+
+    <!-- 棋盘 -->
+    <div id="board"></div>
+
+    <!-- 底部导航 -->
+    <div id="nav">
+      <button class="nav-item on" data-nav="merge"><span class="ico ico-hammer"></span><small>合成</small></button>
+      <button class="nav-item" data-nav="tree"><span class="ico ico-tree"></span><small>世界树</small></button>
+      <button class="nav-item" data-nav="shop"><span class="ico ico-gem"></span><small>商店</small></button>
+    </div>
+
+    <!-- 弹窗遮罩 -->
+    <div id="mask" class="hidden">
+      <!-- 能量弹窗 -->
+      <div class="modal hidden" id="modalEnergy">
+        <header>
+          <h3>补充能量</h3>
+          <button class="x" data-close>×</button>
+        </header>
+        <p class="modal-sub">能量 <b id="eNow">30</b> / <span id="eMax">40</span> · 每 60 秒自动恢复 1 点</p>
+        <div class="topup-list" id="topupList"></div>
+        <div class="modal-foot">消耗宝石立即补充能量，不会超过能量上限</div>
+      </div>
+      <!-- 商店弹窗 -->
+      <div class="modal hidden" id="modalShop">
+        <header>
+          <h3>宝石商店</h3>
+          <button class="x" data-close>×</button>
+        </header>
+        <p class="modal-sub">宝石可用于补充能量 · 首购双倍（试玩版为模拟购买）</p>
+        <div class="sku-list" id="skuList"></div>
+        <div class="modal-foot">当前宝石：<b id="shopGem">30</b></div>
+      </div>
+      <!-- 任务列表 -->
+      <div class="modal hidden" id="modalTasks">
+        <header>
+          <h3>任务列表 <span class="modal-tag" id="taskVolTag">第一卷</span></h3>
+          <button class="x" data-close>×</button>
+        </header>
+        <p class="modal-sub" id="taskSub">任务奖励金币 · 合成高等级必得金币，低等级有概率掉落</p>
+        <div class="task-list" id="taskList"></div>
+        <div class="modal-foot">当前金币：<b id="taskGold">0</b></div>
+      </div>
+      <!-- 世界树 -->
+      <div class="modal hidden" id="modalTree">
+        <header>
+          <h3>世界树 · 母体与物种</h3>
+          <button class="x" data-close>×</button>
+        </header>
+        <p class="modal-sub">每个母体只产出对应基础件；物种需要匹配的子件组合才能合成</p>
+        <div class="tree-list" id="treeList"></div>
+        <button class="gold-btn" id="btnNextVol">进入第二卷 · 生命的诞生</button>
+      </div>
+      <!-- 升级弹窗 -->
+      <div class="modal hidden" id="modalUpgrade">
+        <header>
+          <h3>升级领地</h3>
+          <button class="x" data-close>×</button>
+        </header>
+        <p class="modal-sub">每升 1 级：能量上限 +4，母体每次产出更多</p>
+        <div class="upgrade-body">
+          <div class="up-row"><span>当前等级</span><b id="upLv">Lv.1</b></div>
+          <div class="up-row"><span>能量上限</span><b id="upCap">40 → 44</b></div>
+          <div class="up-row"><span>母体单次产出</span><b id="upProd">×1 → ×1</b></div>
+          <div class="up-row"><span>升级消耗</span><b id="upCost">20 金币</b></div>
+        </div>
+        <p class="up-note" id="upNote"></p>
+        <button class="gold-btn" id="btnUpgrade">升级</button>
+      </div>
+    </div>
+
+    <div id="toast" class="hidden"></div>
+  </div>
+</div>
+<script src="./app.js"></script>
+</body>
+</html>
