@@ -1,10 +1,12 @@
-/* 拾光·世界树 V2.2 — 合成界面可交互试玩原型
+/* 拾光·世界树 V2.3 — 合成界面可交互试玩原型
  * V2.1 基线：能量上限 40+4×(L-1)，每 60s +1，离线累计上限 8h；母体点击 -1 能量，产出 1+floor((L-1)/3)；
  *            宝石补能 10→10 / 20→24 / 40→56；升级 20×L 金币。
  * V2.2 新增：金币两来源（任务奖励 + 合成掉落：Lv2 30%→1、Lv3 50%→2、Lv4/5/6 必得 2/4/8）；
  *            第一卷点亮太阳系 Lv6 且金币 20（任务 6×1 + 必得 2+4+8=14）→ 升级即开放世界树；
  *            第二卷起任务奖励金币，不以金币作为卷进度门槛；
  *            第二卷多母体（细胞/神经/血管）各自只产对应子件，物种按配方匹配子件合成（线虫=细胞+神经，环节动物=线虫+血管）。
+ * V2.3 规则：子部件不能移动，只能与同种同级或配方匹配部件合并；
+ *            冰冻格不能被点亮/消耗能量解冻，也不能移入移出物品，只能被同等级部件（碎石子 Lv1）合并解除冰冻（合并后得到星尘 Lv2）。
  */
 (function () {
   "use strict";
@@ -40,7 +42,7 @@
     { a: "worm", b: "vessel", out: "annelid", name: "环节动物", gold: 8 }
   ];
   var TASKS_V1 = [
-    { id: "v1-1", lv: 1, gold: 1, title: "点亮 1 块碎石子（Lv1）" },
+    { id: "v1-1", lv: 1, gold: 1, title: "用母体产出 1 块碎石子（Lv1）" },
     { id: "v1-2", lv: 2, gold: 1, title: "合成星尘（Lv2）" },
     { id: "v1-3", lv: 3, gold: 1, title: "合成陨石（Lv3）" },
     { id: "v1-4", lv: 4, gold: 1, title: "合成原行星（Lv4）" },
@@ -229,7 +231,7 @@
       if (cell.t === "empty") cls += " empty";
       else if (cell.t === "frozen") {
         cls += " frozen";
-        html = '<span class="lv">冰冻</span><span class="cnt" style="color:#d7ecff">需 1 能量</span>' +
+        html = '<span class="lv">冰冻</span><span class="cnt" style="color:#d7ecff">同级合并</span>' +
                '<span class="glyph" style="' + glyphStyle("dust", 1) + '"></span>';
       } else if (cell.t === "mother") {
         var kind = cell.kind || "dust";
@@ -372,17 +374,29 @@
   function onCellClick(ev) {
     var idx = Number(ev.currentTarget.dataset.idx);
     var cell = state.cells[idx];
-    if (!cell || cell.t === "empty") return;
+    if (!cell || cell.t === "empty") {
+      if (selected !== -1) { selected = -1; renderBoard(); toast("部件不能移动，只能与同种同级或配方匹配部件合并", 1500); }
+      return;
+    }
     if (cell.t === "mother") { enqueueMotherTap(idx); return; }
     if (cell.t === "frozen") {
-      if (state.energy <= 0) { toast("能量不足，用宝石补充能量吧"); openModal("modalEnergy"); return; }
-      state.energy -= 1;
-      if (state.energy >= maxEnergy()) state.lastEnergyAt = Date.now();
-      state.cells[idx] = { t: "item", kind: "dust", lv: 1, pop: true };
-      state.maxLevel = Math.max(state.maxLevel, 1);
-      emitMake("dust", 1);
-      save(); renderAll();
-      var el = cellEls[idx]; el.classList.remove("pop"); void el.offsetWidth; el.classList.add("pop");
+      // 冰冻格不能被点亮（不消耗能量解冻），也不能移动物品；只能由同等级部件合并解除（冰冻内容视为 碎石子 Lv1）
+      if (selected === -1) { toast("冰冻格不能点亮：需用同等级部件合并解冻（碎石子 Lv1）", 1600); return; }
+      var fs = state.cells[selected];
+      if (!fs || fs.t !== "item") { selected = -1; renderBoard(); return; }
+      if (fs.kind === "dust" && fs.lv === 1) {
+        state.cells[selected] = { t: "empty" };
+        state.cells[idx] = { t: "item", kind: "dust", lv: 2, pop: true };
+        state.maxLevel = Math.max(state.maxLevel, 2);
+        var fgold = dropGold(2);
+        emitMake("dust", 2);
+        selected = -1;
+        toast("合并解除冰冻：合成「星尘」（Lv2）" + (fgold > 0 ? " · 金币 +" + fgold : ""), 1500);
+        save(); renderAll();
+        var fel = cellEls[idx]; fel.classList.remove("pop"); void fel.offsetWidth; fel.classList.add("pop");
+        return;
+      }
+      toast("冰冻格需要与同等级部件合并解冻：碎石子 Lv1");
       return;
     }
     // 部件：选中 → 同级合成 / 配方合成
