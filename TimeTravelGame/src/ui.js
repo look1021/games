@@ -16,6 +16,12 @@ const MOTHER_ICON = { dust: '✦', cell: '🧫', nerve: '⚡', vessel: '🩸' };
 const DUST_ICON = { 1: '🪨', 2: '✨', 3: '☄️', 4: '🪐', 5: '🌍', 6: '🌌' };
 const KIND_ICON = { cell: '🟢', nerve: '💜', vessel: '❤️', worm: '🪱', annelid: '🐛' };
 
+const itemIcon = (kind, level) =>
+  kind === 'dust' ? DUST_ICON[level] || '🪨' : KIND_ICON[kind] || '•';
+
+const reqSummary = (items = []) =>
+  items.map((it) => `${itemIcon(it.kind, it.level)} ${it.name} ${it.have}/${it.count}`).join(' · ');
+
 const $ = (id) => document.getElementById(id);
 
 export function initUI(game) {
@@ -173,10 +179,35 @@ export function initUI(game) {
 
   function renderPanel() {
     const tl = game.timelineView();
-    $('taskTag').textContent = `时间线 · ${tl.shortName} ${tl.done}/${tl.total}`;
-    $('taskDesc').textContent = tl.current
-      ? `${tl.current.text}（+${tl.current.gold} 金币）`
-      : '本卷时间线已全部完成，可前往下一卷';
+    $('taskTag').textContent = `时间线任务 · ${tl.shortName} ${tl.done}/${tl.total}`;
+    const list = $('taskList');
+    const keepScroll = list.scrollLeft;
+    list.innerHTML = tl.nodes
+      .map((node, idx) => {
+        const cls = [
+          'task-card',
+          node.done ? 'done' : node.ready ? 'ready' : 'waiting',
+        ]
+          .filter(Boolean)
+          .join(' ');
+        const req = node.items
+          .map(
+            (it) =>
+              `<span class="tc-req ${it.enough ? 'ok' : ''}"><i>${itemIcon(it.kind, it.level)}</i><b>${it.name}</b><em>${it.have}/${it.count}</em></span>`,
+          )
+          .join('');
+        const foot = node.done ? '✓ 已完成' : node.ready ? '点击提交' : '集齐后可提交';
+        return `<button class="${cls}" type="button" data-task="${node.id}" title="${node.text}">
+          <span class="tc-top">
+            <span class="tc-no">${node.done ? '✓' : `#${idx + 1}`}</span>
+            <span class="tc-rw">+${node.gold} 🪙</span>
+          </span>
+          <span class="tc-body">${req}</span>
+          <span class="tc-foot">${foot}</span>
+        </button>`;
+      })
+      .join('');
+    list.scrollLeft = keepScroll;
     const bar = $('taskBar').querySelector('i');
     if (bar) bar.style.width = tl.total ? `${(tl.done / tl.total) * 100}%` : '0%';
   }
@@ -427,11 +458,13 @@ export function initUI(game) {
         const isCurrent = tl.current && tl.current.id === node.id;
         const stateCls = node.done ? 'done' : isCurrent ? 'current' : '';
         const mark = node.done ? '✓' : isCurrent ? '▶' : String(idx + 1);
-        return `<div class="task-item ${stateCls}">
+        const go = node.done ? '已完成' : node.ready ? '提交' : '未集齐';
+        return `<button class="task-item ${stateCls} ${node.done ? 'done' : node.ready ? 'ready' : ''}" type="button" data-task="${node.id}">
           <span class="state">${mark}</span>
-          <span class="txt">${node.text}</span>
+          <span class="txt"><b>${node.text}</b><small>需求：${reqSummary(node.items)}</small></span>
           <span class="rw">+${node.gold} 金币</span>
-        </div>`;
+          <span class="go">${go}</span>
+        </button>`;
       })
       .join('');
   }
@@ -613,6 +646,16 @@ export function initUI(game) {
     processEvents(res.events || []);
     renderAll();
   });
+
+  const onTaskClick = (e) => {
+    const card = e.target.closest('[data-task]');
+    if (!card) return;
+    const res = game.submitTask(card.dataset.task);
+    processEvents(res.events || []);
+    renderAll();
+  };
+  $('taskList').addEventListener('click', onTaskClick);
+  $('timelineList').addEventListener('click', onTaskClick);
 
   earthGrid.addEventListener('click', (e) => {
     const tileEl = e.target.closest('.tile');

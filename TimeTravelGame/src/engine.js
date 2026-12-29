@@ -19,7 +19,6 @@ import {
   allNodeIds,
   epochById,
   epochOfVolume,
-  matchNode,
 } from './timeline.js';
 import {
   BIOMES,
@@ -408,17 +407,108 @@ export class Game {
     return list.map(({ r: rr, c: cc }) => ({ r: rr, c: cc }));
   }
 
-  completeTasks(match) {
-    const events = [];
+  boardCount(kind, level) {
+    return this.state.cells.filter(
+      (cell) => cell && !cell.mother && cell.kind === kind && cell.level === level,
+    ).length;
+  }
+
+  taskNodeView(node) {
+    const done = this.state.timeline.completed.includes(node.id);
+    const items = (node.items || []).map((it) => {
+      const have = this.boardCount(it.kind, it.level);
+      return {
+        kind: it.kind,
+        level: it.level,
+        count: it.count,
+        name: itemName(it.kind, it.level),
+        have: Math.min(have, it.count),
+        enough: have >= it.count,
+      };
+    });
+    const ready = items.every((it) => it.enough);
+    return {
+      id: node.id,
+      text: node.text,
+      gold: node.gold,
+      items,
+      ready,
+      done,
+      canSubmit: !done && ready,
+    };
+  }
+
+  submitTask(nodeId) {
     const epoch = epochOfVolume(this.state.volume);
-    for (const node of epoch.nodes) {
-      if (this.state.timeline.completed.includes(node.id)) continue;
-      if (!matchNode(node, match)) continue;
-      this.state.timeline.completed.push(node.id);
-      this.state.gold += node.gold;
-      events.push({ type: 'task', id: node.id, gold: node.gold, text: node.text });
+    const node = epoch.nodes.find((n) => n.id === nodeId);
+    if (!node) {
+      return {
+        ok: false,
+        reason: 'unknown',
+        events: [this.toast('该任务不在当前时间线')],
+      };
     }
-    return events;
+    if (this.state.timeline.completed.includes(node.id)) {
+      return { ok: false, reason: 'done', events: [this.toast('该时间线节点已完成')] };
+    }
+    const items = node.items || [];
+    for (const it of items) {
+      const have = this.boardCount(it.kind, it.level);
+      if (have < it.count) {
+        const name = itemName(it.kind, it.level);
+        return {
+          ok: false,
+          reason: 'missing',
+          missing: {
+            kind: it.kind,
+            level: it.level,
+            need: it.count,
+            have,
+            name,
+          },
+          events: [
+            this.toast(`任务未集齐：还需要「${name}」×${it.count}（棋盘 ${have}/${it.count}）`, 2000),
+          ],
+        };
+      }
+    }
+
+    const consumed = [];
+    for (const it of items) {
+      let left = it.count;
+      for (let i = this.state.cells.length - 1; i >= 0 && left > 0; i -= 1) {
+        const cell = this.state.cells[i];
+        if (!cell || cell.mother) continue;
+        if (cell.kind !== it.kind || cell.level !== it.level) continue;
+        this.state.cells[i] = null;
+        left -= 1;
+        consumed.push({
+          index: i,
+          r: Math.floor(i / COLS),
+          c: i % COLS,
+          kind: it.kind,
+          level: it.level,
+        });
+      }
+    }
+    if (this.selected) {
+      const sIdx = cellIndex(this.selected.r, this.selected.c);
+      if (!this.state.cells[sIdx]) this.selected = null;
+    }
+
+    this.state.timeline.completed.push(node.id);
+    this.state.gold += node.gold;
+    this.save();
+    return {
+      ok: true,
+      id: node.id,
+      gold: node.gold,
+      consumed,
+      events: [
+        { type: 'task', id: node.id, gold: node.gold, text: node.text },
+        this.toast(`提交任务「${node.text}」完成，+${node.gold} 金币`, 1800),
+      ],
+    };
   }
 
   dropGold(level, kind) {
@@ -460,9 +550,8 @@ export class Game {
     const item = { kind: cell.kind, level: 1 };
     this.state.cells[cellIndex(target.r, target.c)] = item;
     this.state.maxLevel = Math.max(this.state.maxLevel, 1);
-    const events = this.completeTasks({ event: 'produce', kind: item.kind });
     this.save();
-    return { ok: true, target, item, events };
+    return { ok: true, target, item, events: [] };
   }
 
   clickCell(r, c) {
@@ -501,7 +590,7 @@ export class Game {
       this.state.cells[idx] = { kind: 'dust', level: 2 };
       this.state.maxLevel = Math.max(this.state.maxLevel, 2);
       this.selected = null;
-      const events = this.completeTasks({ event: 'merge', kind: 'dust', level: 2 });
+      const events = [];
       const dropped = this.dropGold(2, 'dust');
       if (dropped > 0) events.push(this.toast(`掉落奖励：+${dropped} 金币`, 1600));
       this.save();
@@ -539,7 +628,7 @@ export class Game {
         this.state.cells[idx] = { kind: cell.kind, level: newLevel };
         this.selected = null;
         this.state.maxLevel = Math.max(this.state.maxLevel, newLevel);
-        const events = this.completeTasks({ event: 'merge', kind: cell.kind, level: newLevel });
+        const events = [];
         const dropped = this.dropGold(newLevel, cell.kind);
         if (dropped > 0) events.push(this.toast(`掉落奖励：+${dropped} 金币`, 1600));
         this.save();
@@ -571,8 +660,9 @@ export class Game {
       this.selected = null;
       this.state.maxLevel = Math.max(this.state.maxLevel, 1);
       this.state.gold += recipe.gain;
-      const events = this.completeTasks({ event: 'merge', kind: recipe.out, level: 1 });
-      events.push(this.toast(`合成「${itemName(recipe.out, 1)}」，获得 ${recipe.gain} 金币`, 1800));
+      const events = [
+        this.toast(`合成「${itemName(recipe.out, 1)}」，获得 ${recipe.gain} 金币`, 1800),
+      ];
       this.save();
       return {
         ok: true,
@@ -713,13 +803,7 @@ export class Game {
   timelineView(epochId) {
     const fallback = epochOfVolume(this.state.volume);
     const epoch = (epochId && epochById(epochId)) || fallback;
-    const completed = this.state.timeline.completed;
-    const nodes = epoch.nodes.map((node) => ({
-      id: node.id,
-      text: node.text,
-      gold: node.gold,
-      done: completed.includes(node.id),
-    }));
+    const nodes = epoch.nodes.map((node) => this.taskNodeView(node));
     const done = nodes.filter((node) => node.done).length;
     const current = nodes.find((node) => !node.done) || null;
     return {

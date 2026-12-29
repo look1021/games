@@ -125,8 +125,8 @@ test('冰冻格保留：第一卷 30 个冰冻格，碎石子 Lv1 点击可解�
 
   const produced = game.clickCell(mother.r, mother.c);
   assert.equal(produced.ok, true);
-  assert.equal(produced.events.some((ev) => ev.type === 'task' && ev.id === 'v1-1'), true);
-  assert.equal(game.state.gold, 1);
+  assert.equal(produced.events.some((ev) => ev.type === 'task'), false);
+  assert.equal(game.state.gold, 0);
   assert.equal(game.state.energy, 29);
 
   const p = produced.target;
@@ -142,7 +142,7 @@ test('冰冻格保留：第一卷 30 个冰冻格，碎石子 Lv1 点击可解�
   assert.equal(game.state.cells[cellIndex(firstFrozen.r, firstFrozen.c)].level, 2);
   assert.equal(game.state.cells[cellIndex(p.r, p.c)], null);
   assert.equal(countFrozen(game), 29);
-  assert.equal(game.state.timeline.completed.includes('v1-2'), true);
+  assert.equal(game.state.timeline.completed.includes('v1-2'), false);
 });
 
 test('冰冻格需要同等级部件：非碎石子 Lv1 选择后点击冰冻格被拒绝', () => {
@@ -158,15 +158,43 @@ test('冰冻格需要同等级部件：非碎石子 Lv1 选择后点击冰冻格
   assert.equal(game.state.cells[idx].kind, 'frozen');
 });
 
-test('第一卷时间线 6 节点各 1 金币，保底金币足够首次升级（20）', () => {
+test('第一卷时间线任务列表：列出需求与奖励，手动提交消耗棋盘物品', () => {
   const { game } = makeGame(null, { random: () => 0 });
-  assert.equal(game.timelineView().epochId, 'earth-birth');
-  assert.equal(game.timelineView().nodes.length, 6);
-  assert.equal(game.timelineView().nodes.every((n) => n.gold === 1), true);
+  const tl0 = game.timelineView();
+  assert.equal(tl0.epochId, 'earth-birth');
+  assert.equal(tl0.nodes.length, 6);
+  assert.equal(tl0.nodes.every((n) => n.gold === 1), true);
+  assert.deepEqual(
+    tl0.nodes.map((n) => n.items[0].level),
+    [1, 2, 3, 4, 5, 6],
+  );
+  assert.equal(tl0.nodes.every((n) => n.canSubmit === false), true);
 
-  game.completeTasks({ event: 'produce', kind: 'dust' });
+  const mother = findCell(game, (cell) => cell && cell.mother && cell.kind === 'dust');
+  const produced = game.clickCell(mother.r, mother.c);
+  assert.equal(produced.ok, true);
+  assert.equal(game.state.timeline.completed.length, 0);
+  assert.equal(game.state.gold, 0);
+  assert.equal(game.timelineView().nodes[0].canSubmit, true);
+  assert.equal(game.timelineView().nodes[0].items[0].name, '碎石子');
+
+  const dustIdx = cellIndex(produced.target.r, produced.target.c);
+  const submitted = game.submitTask('v1-1');
+  assert.equal(submitted.ok, true);
+  assert.equal(submitted.gold, 1);
+  assert.equal(submitted.consumed.length, 1);
+  assert.equal(submitted.consumed[0].index, dustIdx);
+  assert.equal(game.state.cells[dustIdx], null);
+  assert.equal(game.state.gold, 1);
+  assert.equal(game.timelineView().done, 1);
+  assert.equal(game.submitTask('v1-1').reason, 'done');
+
   for (let level = 2; level <= 6; level += 1) {
-    game.completeTasks({ event: 'merge', kind: 'dust', level });
+    const i = game.state.cells.findIndex((cell) => cell === null);
+    game.state.cells[i] = { kind: 'dust', level };
+    const res = game.submitTask(`v1-${level}`);
+    assert.equal(res.ok, true);
+    assert.equal(game.state.cells[i], null);
   }
   assert.equal(game.state.gold, 6);
   assert.equal(game.timelineView().done, 6);
@@ -187,6 +215,33 @@ test('第一卷时间线 6 节点各 1 金币，保底金币足够首次升级�
   assert.equal(game.state.gold, 3);
   assert.equal(up.events.some((ev) => ev.type === 'modal' && ev.modal === 'modalTree'), true);
   assert.equal(maxEnergyFor(game.state.level), 100);
+});
+
+test('任务提交校验：物品不足不消耗棋子、不发奖励；只消耗所需数量', () => {
+  const { game } = makeGame();
+  const missing = game.submitTask('v1-2');
+  assert.equal(missing.ok, false);
+  assert.equal(missing.reason, 'missing');
+  assert.equal(missing.missing.need, 1);
+  assert.equal(game.state.gold, 0);
+  assert.equal(game.state.timeline.completed.length, 0);
+  assert.equal(
+    missing.events.some((ev) => ev.type === 'toast' && ev.text.includes('任务未集齐')),
+    true,
+  );
+  assert.equal(game.submitTask('v9-9').reason, 'unknown');
+
+  game.state.cells[0] = { kind: 'dust', level: 2 };
+  game.state.cells[1] = { kind: 'dust', level: 2 };
+  const ok = game.submitTask('v1-2');
+  assert.equal(ok.ok, true);
+  assert.equal(ok.consumed.length, 1);
+  assert.equal(game.state.cells[ok.consumed[0].index], null);
+  const left = game.state.cells.filter(
+    (cell) => cell && !cell.mother && cell.kind === 'dust' && cell.level === 2,
+  );
+  assert.equal(left.length, 1);
+  assert.equal(game.state.gold, 1);
 });
 
 test('升级门槛：Lv1 需最高合成等级 6 且 20 金币', () => {
@@ -219,11 +274,20 @@ test('第二卷时间线：5 节点奖励 5/5/10/5/15，切换世界保留第一
     tl.nodes.map((n) => n.gold),
     [5, 5, 10, 5, 15],
   );
-  game.completeTasks({ event: 'produce', kind: 'cell' });
-  game.completeTasks({ event: 'produce', kind: 'nerve' });
-  game.completeTasks({ event: 'merge', kind: 'worm', level: 1 });
-  game.completeTasks({ event: 'produce', kind: 'vessel' });
-  game.completeTasks({ event: 'merge', kind: 'annelid', level: 1 });
+  const needs = [
+    ['cell', 1],
+    ['nerve', 1],
+    ['worm', 1],
+    ['vessel', 1],
+    ['annelid', 1],
+  ];
+  tl.nodes.forEach((node, i) => {
+    const idx = game.state.cells.findIndex((cell) => cell === null);
+    game.state.cells[idx] = { kind: needs[i][0], level: needs[i][1] };
+    const res = game.submitTask(node.id);
+    assert.equal(res.ok, true);
+    assert.equal(game.state.cells[idx], null);
+  });
   assert.equal(game.timelineView().done, 5);
   assert.equal(game.state.gold, 40);
   assert.equal(game.worldView().epochId, 'life-birth');
