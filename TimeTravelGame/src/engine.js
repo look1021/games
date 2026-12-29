@@ -10,13 +10,35 @@ import {
   ROWS_V1,
   V2_MOTHERS,
   MAX_LEVEL_BY_KIND,
-  TASKS_V1,
-  TASKS_V2,
-  tasksOfVolume,
   itemName,
   maxLevelOf,
   findRecipe,
 } from './data.js';
+import {
+  EPOCHS,
+  allNodeIds,
+  epochById,
+  epochOfVolume,
+  matchNode,
+} from './timeline.js';
+import {
+  BIOMES,
+  FLORA,
+  FAUNA,
+  SKY_ITEMS,
+  INITIAL_VISIBLE,
+  MILESTONES,
+  WORLD_ROWS,
+  WORLD_COLS,
+  defaultCatalog,
+  createWorldState,
+  createSkyState,
+  getCatalogItem,
+  isCompatible,
+  tileId,
+  fogCostFor,
+} from './world.js';
+import { imagesOfEpoch, infoOfEpoch, allImages } from './manga.js';
 
 export {
   COLS,
@@ -24,12 +46,16 @@ export {
   maxEnergyFor,
   productionFor,
   upgradeCostFor,
-  TASKS_V1,
-  TASKS_V2,
   itemName,
   maxLevelOf,
   findRecipe,
+  fogCostFor,
+  tileId,
 };
+
+const TASKS_V1 = EPOCHS.find((e) => e.id === 'earth-birth').nodes;
+const TASKS_V2 = EPOCHS.find((e) => e.id === 'life-birth').nodes;
+export { TASKS_V1, TASKS_V2 };
 
 const MOTHER_KINDS = new Set(['dust', 'cell', 'nerve', 'vessel']);
 const ITEM_KINDS = new Set(['dust', 'cell', 'nerve', 'vessel', 'worm', 'annelid']);
@@ -80,10 +106,13 @@ export function createInitialState(now = Date.now()) {
     firstBuyUsed: false,
     maxLevel: 0,
     wtUnlocked: false,
-    done: [],
     cells: buildVolume(1),
     vol1Backup: null,
     vol2Backup: null,
+    timeline: { completed: [] },
+    world: createWorldState(),
+    sky: createSkyState(),
+    catalog: defaultCatalog(),
   };
 }
 
@@ -132,6 +161,95 @@ function intOr(value, fallback) {
   return Math.floor(n);
 }
 
+function mergeUnlocked(defaults, source, list) {
+  const valid = new Set(list.map((item) => item.id));
+  const out = [...defaults];
+  if (Array.isArray(source)) {
+    for (const id of source) {
+      if (typeof id === 'string' && valid.has(id) && !out.includes(id)) out.push(id);
+    }
+  }
+  return out;
+}
+
+function normalizeWorld(parsed) {
+  const base = createWorldState();
+  const srcEpochs =
+    parsed && parsed.world && parsed.world.epochs && typeof parsed.world.epochs === 'object'
+      ? parsed.world.epochs
+      : null;
+  const epochs = {};
+  for (const eid of Object.keys(base.epochs)) {
+    const baseEpoch = base.epochs[eid];
+    const srcEpoch =
+      srcEpochs && srcEpochs[eid] && typeof srcEpochs[eid] === 'object' ? srcEpochs[eid] : null;
+    const tiles = {};
+    for (const id of Object.keys(baseEpoch.tiles)) {
+      const baseTile = baseEpoch.tiles[id];
+      const src =
+        srcEpoch && srcEpoch.tiles && typeof srcEpoch.tiles === 'object'
+          ? srcEpoch.tiles[id]
+          : null;
+      const tile = { ...baseTile };
+      if (src && typeof src === 'object') {
+        const biome = BIOMES.some((b) => b.id === src.biome) ? src.biome : baseTile.biome;
+        tile.biome = biome;
+        tile.flora =
+          typeof src.flora === 'string' &&
+          FLORA.some((f) => f.id === src.flora) &&
+          isCompatible('flora', src.flora, biome)
+            ? src.flora
+            : null;
+        tile.fauna =
+          typeof src.fauna === 'string' &&
+          FAUNA.some((f) => f.id === src.fauna) &&
+          isCompatible('fauna', src.fauna, biome)
+            ? src.fauna
+            : null;
+        tile.fog = baseTile.fog ? src.fog === true : false;
+      }
+      tiles[id] = tile;
+    }
+    const visible = Object.values(tiles).filter((tile) => !tile.fog).length;
+    const milestones = Array.isArray(srcEpoch && srcEpoch.milestones)
+      ? [
+          ...new Set(
+            srcEpoch.milestones.filter((m) =>
+              MILESTONES.some((item) => item.threshold === m),
+            ),
+          ),
+        ]
+      : [];
+    epochs[eid] = {
+      tiles,
+      cleared: Math.max(0, visible - INITIAL_VISIBLE.length),
+      milestones,
+    };
+  }
+  return { epochs };
+}
+
+function normalizeSky(parsed) {
+  const base = createSkyState();
+  const src = parsed && parsed.sky && typeof parsed.sky === 'object' ? parsed.sky : null;
+  if (!src) return base;
+  const owned = mergeUnlocked(base.owned, src.owned, SKY_ITEMS);
+  const placed = Array.isArray(src.placed)
+    ? [...new Set(src.placed.filter((id) => typeof id === 'string' && owned.includes(id)))]
+    : base.placed.filter((id) => owned.includes(id));
+  return { owned, placed };
+}
+
+function normalizeCatalog(parsed) {
+  const base = defaultCatalog();
+  const src = parsed && parsed.catalog && typeof parsed.catalog === 'object' ? parsed.catalog : {};
+  return {
+    biomes: mergeUnlocked(base.biomes, src.biomes, BIOMES),
+    flora: mergeUnlocked(base.flora, src.flora, FLORA),
+    fauna: mergeUnlocked(base.fauna, src.fauna, FAUNA),
+  };
+}
+
 function normalizeState(parsed, nowMs) {
   const base = createInitialState(nowMs);
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return base;
@@ -157,9 +275,19 @@ function normalizeState(parsed, nowMs) {
   const volumeFallback = volume === 2 && !wtUnlocked;
   if (volumeFallback) volume = 1;
 
-  const done = Array.isArray(parsed.done)
-    ? [...new Set(parsed.done.filter((id) => typeof id === 'string'))]
-    : [];
+  const validNodeIds = allNodeIds();
+  const legacyDone = Array.isArray(parsed.done) ? parsed.done : [];
+  const srcCompleted =
+    parsed.timeline && Array.isArray(parsed.timeline.completed)
+      ? parsed.timeline.completed
+      : [];
+  const completed = [
+    ...new Set(
+      [...legacyDone, ...srcCompleted].filter(
+        (id) => typeof id === 'string' && validNodeIds.has(id),
+      ),
+    ),
+  ];
 
   let lastEnergyAt = Number(parsed.lastEnergyAt);
   if (!Number.isFinite(lastEnergyAt) || lastEnergyAt <= 0) lastEnergyAt = nowMs;
@@ -181,10 +309,13 @@ function normalizeState(parsed, nowMs) {
     firstBuyUsed: Boolean(parsed.firstBuyUsed),
     maxLevel,
     wtUnlocked,
-    done,
     cells,
     vol1Backup,
     vol2Backup,
+    timeline: { completed },
+    world: normalizeWorld(parsed),
+    sky: normalizeSky(parsed),
+    catalog: normalizeCatalog(parsed),
   };
 }
 
@@ -223,6 +354,10 @@ export class Game {
 
   toast(text, ms = 1800) {
     return { type: 'toast', text, ms };
+  }
+
+  currentEpochId() {
+    return epochOfVolume(this.state.volume).id;
   }
 
   applyOfflineEnergy() {
@@ -275,22 +410,13 @@ export class Game {
 
   completeTasks(match) {
     const events = [];
-    const tasks = tasksOfVolume(this.state.volume);
-    for (const task of tasks) {
-      if (this.state.done.includes(task.id)) continue;
-      let hit = false;
-      if (match.event === 'produce') {
-        hit = task.on.event === 'produce' && task.on.kind === match.kind;
-      } else if (match.event === 'merge') {
-        hit =
-          task.on.event === 'merge' &&
-          task.on.kind === match.kind &&
-          match.level >= (task.on.minLv || 1);
-      }
-      if (!hit) continue;
-      this.state.done.push(task.id);
-      this.state.gold += task.gold;
-      events.push({ type: 'task', id: task.id, gold: task.gold, text: task.text });
+    const epoch = epochOfVolume(this.state.volume);
+    for (const node of epoch.nodes) {
+      if (this.state.timeline.completed.includes(node.id)) continue;
+      if (!matchNode(node, match)) continue;
+      this.state.timeline.completed.push(node.id);
+      this.state.gold += node.gold;
+      events.push({ type: 'task', id: node.id, gold: node.gold, text: node.text });
     }
     return events;
   }
@@ -583,28 +709,431 @@ export class Game {
     };
   }
 
-  tasksView() {
-    return tasksOfVolume(this.state.volume).map((t) => ({
-      id: t.id,
-      text: t.text,
-      gold: t.gold,
-      done: this.state.done.includes(t.id),
+  // ---------- Timeline ----------
+  timelineView(epochId) {
+    const fallback = epochOfVolume(this.state.volume);
+    const epoch = (epochId && epochById(epochId)) || fallback;
+    const completed = this.state.timeline.completed;
+    const nodes = epoch.nodes.map((node) => ({
+      id: node.id,
+      text: node.text,
+      gold: node.gold,
+      done: completed.includes(node.id),
     }));
+    const done = nodes.filter((node) => node.done).length;
+    const current = nodes.find((node) => !node.done) || null;
+    return {
+      epochId: epoch.id,
+      name: epoch.name,
+      shortName: epoch.shortName,
+      era: epoch.era,
+      volume: epoch.volume,
+      nodes,
+      current,
+      done,
+      total: nodes.length,
+      completedAll: done === nodes.length,
+    };
+  }
+
+  tasksView() {
+    return this.timelineView().nodes;
   }
 
   progress() {
-    const tasks = this.tasksView();
-    const doneCount = tasks.filter((t) => t.done).length;
+    const tl = this.timelineView();
     return {
       volume: this.state.volume,
-      total: tasks.length,
-      done: doneCount,
+      total: tl.total,
+      done: tl.done,
       gold: this.state.gold,
       energy: this.state.energy,
       gems: this.state.gems,
       level: this.state.level,
       maxLevel: this.state.maxLevel,
       wtUnlocked: this.state.wtUnlocked,
+    };
+  }
+
+  // ---------- World / fog ----------
+  epochWorld(epochId) {
+    const id = (epochId && epochById(epochId) && epochId) || this.currentEpochId();
+    return this.state.world.epochs[id];
+  }
+
+  epochProgress(epochId) {
+    const eid = (epochId && epochById(epochId) && epochId) || this.currentEpochId();
+    const epoch = this.state.world.epochs[eid];
+    const tiles = Object.values(epoch.tiles);
+    const total = tiles.length;
+    const visible = tiles.filter((tile) => !tile.fog).length;
+    const cleared = Math.max(0, visible - INITIAL_VISIBLE.length);
+    return {
+      visible,
+      total,
+      cleared,
+      percent: total ? visible / total : 0,
+      fogCost: fogCostFor(cleared),
+      milestones: [...epoch.milestones],
+    };
+  }
+
+  worldView(epochId) {
+    const eid = (epochId && epochById(epochId) && epochId) || this.currentEpochId();
+    const epoch = epochById(eid);
+    const ew = this.state.world.epochs[eid];
+    const tiles = [];
+    for (let r = 0; r < WORLD_ROWS; r += 1) {
+      for (let c = 0; c < WORLD_COLS; c += 1) {
+        const id = tileId(r, c);
+        const tile = ew.tiles[id];
+        const biome = getCatalogItem('biome', tile.biome);
+        const flora = tile.flora ? getCatalogItem('flora', tile.flora) : null;
+        const fauna = tile.fauna ? getCatalogItem('fauna', tile.fauna) : null;
+        tiles.push({
+          id,
+          r,
+          c,
+          fog: Boolean(tile.fog),
+          biome: tile.biome,
+          flora: tile.flora,
+          fauna: tile.fauna,
+          biomeName: biome ? biome.name : tile.biome,
+          biomeIcon: biome ? biome.icon : '❔',
+          floraName: flora ? flora.name : null,
+          floraIcon: flora ? flora.icon : null,
+          faunaName: fauna ? fauna.name : null,
+          faunaIcon: fauna ? fauna.icon : null,
+        });
+      }
+    }
+    return {
+      epochId: eid,
+      name: epoch.name,
+      shortName: epoch.shortName,
+      era: epoch.era,
+      tiles,
+      progress: this.epochProgress(eid),
+    };
+  }
+
+  tileAt(r, c, epochId) {
+    if (!Number.isInteger(r) || !Number.isInteger(c)) return null;
+    if (r < 0 || r >= WORLD_ROWS || c < 0 || c >= WORLD_COLS) return null;
+    const eid = (epochId && epochById(epochId) && epochId) || this.currentEpochId();
+    const epoch = this.state.world.epochs[eid];
+    return epoch ? epoch.tiles[tileId(r, c)] || null : null;
+  }
+
+  clearFog(r, c, epochId) {
+    const eid = (epochId && epochById(epochId) && epochId) || this.currentEpochId();
+    const tile = this.tileAt(r, c, eid);
+    if (!tile) return { ok: false, reason: 'invalid', events: [] };
+    if (!tile.fog) {
+      return {
+        ok: false,
+        reason: 'notFog',
+        events: [this.toast('这格地表已经驱散迷雾', 1400)],
+      };
+    }
+    const before = this.epochProgress(eid);
+    const cost = before.fogCost;
+    if (this.state.gold < cost) {
+      return {
+        ok: false,
+        reason: 'noGold',
+        cost,
+        events: [this.toast(`金币不足：驱散这格迷雾需要 ${cost} 金币`, 2000)],
+      };
+    }
+    this.state.gold -= cost;
+    tile.fog = false;
+    const e = this.state.world.epochs[eid];
+    const visibleNow = before.visible + 1;
+    e.cleared = Math.max(0, visibleNow - INITIAL_VISIBLE.length);
+    const events = [this.toast(`驱散时间迷雾，-${cost} 金币`, 1500)];
+    let gemsGained = 0;
+    const milestonesGained = [];
+    for (const milestone of MILESTONES) {
+      if (visibleNow / before.total < milestone.threshold) continue;
+      if (e.milestones.includes(milestone.threshold)) continue;
+      e.milestones.push(milestone.threshold);
+      gemsGained += milestone.gems;
+      milestonesGained.push(milestone.threshold);
+      events.push(
+        this.toast(
+          `迷雾里程碑 ${Math.round(milestone.threshold * 100)}%：宝石 +${milestone.gems}`,
+          2000,
+        ),
+      );
+    }
+    this.state.gems += gemsGained;
+    this.save();
+    return {
+      ok: true,
+      cost,
+      gems: gemsGained,
+      milestones: milestonesGained,
+      tile: { ...tile },
+      events,
+    };
+  }
+
+  editTile(r, c, patch = {}, epochId) {
+    const eid = (epochId && epochById(epochId) && epochId) || this.currentEpochId();
+    const tile = this.tileAt(r, c, eid);
+    if (!tile) return { ok: false, reason: 'invalid', events: [] };
+    if (tile.fog) {
+      return {
+        ok: false,
+        reason: 'fog',
+        events: [this.toast('先驱散这格时间迷雾才能编辑', 2000)],
+      };
+    }
+    const p = patch && typeof patch === 'object' ? patch : {};
+    const s = this.state;
+    let nextBiome = tile.biome;
+
+    if (p.biome !== undefined && p.biome !== tile.biome) {
+      const biome = getCatalogItem('biome', p.biome);
+      if (!biome) return { ok: false, reason: 'invalidBiome', events: [] };
+      if (!s.catalog.biomes.includes(biome.id)) {
+        return {
+          ok: false,
+          reason: 'lockedBiome',
+          cost: biome.cost,
+          events: [this.toast(`「${biome.name}」地貌尚未解锁（${biome.cost} 金币）`, 1800)],
+        };
+      }
+      nextBiome = biome.id;
+    }
+
+    let nextFlora = tile.flora;
+    if (p.flora !== undefined) {
+      if (p.flora === null) nextFlora = null;
+      else {
+        const flora = getCatalogItem('flora', p.flora);
+        if (!flora) return { ok: false, reason: 'invalidFlora', events: [] };
+        if (!s.catalog.flora.includes(flora.id)) {
+          return {
+            ok: false,
+            reason: 'lockedFlora',
+            cost: flora.cost,
+            events: [this.toast(`「${flora.name}」尚未解锁（${flora.cost} 金币）`, 1800)],
+          };
+        }
+        if (!isCompatible('flora', flora.id, nextBiome)) {
+          return {
+            ok: false,
+            reason: 'incompatible',
+            events: [this.toast(`「${flora.name}」与当前地貌不兼容`, 1800)],
+          };
+        }
+        nextFlora = flora.id;
+      }
+    }
+
+    let nextFauna = tile.fauna;
+    if (p.fauna !== undefined) {
+      if (p.fauna === null) nextFauna = null;
+      else {
+        const fauna = getCatalogItem('fauna', p.fauna);
+        if (!fauna) return { ok: false, reason: 'invalidFauna', events: [] };
+        if (!s.catalog.fauna.includes(fauna.id)) {
+          return {
+            ok: false,
+            reason: 'lockedFauna',
+            cost: fauna.cost,
+            events: [this.toast(`「${fauna.name}」尚未解锁（${fauna.cost} 金币）`, 1800)],
+          };
+        }
+        if (!isCompatible('fauna', fauna.id, nextBiome)) {
+          return {
+            ok: false,
+            reason: 'incompatible',
+            events: [this.toast(`「${fauna.name}」与当前地貌不兼容`, 1800)],
+          };
+        }
+        nextFauna = fauna.id;
+      }
+    }
+
+    const events = [];
+    const removed = [];
+    if (nextBiome !== tile.biome) {
+      if (nextFlora && !isCompatible('flora', nextFlora, nextBiome)) {
+        removed.push(getCatalogItem('flora', nextFlora).name);
+        nextFlora = null;
+      }
+      if (nextFauna && !isCompatible('fauna', nextFauna, nextBiome)) {
+        removed.push(getCatalogItem('fauna', nextFauna).name);
+        nextFauna = null;
+      }
+    }
+
+    const changed =
+      nextBiome !== tile.biome || nextFlora !== tile.flora || nextFauna !== tile.fauna;
+    if (!changed) {
+      return { ok: true, changed: false, removed: [], tile: { ...tile }, events: [] };
+    }
+    tile.biome = nextBiome;
+    tile.flora = nextFlora;
+    tile.fauna = nextFauna;
+    if (removed.length) {
+      const biome = getCatalogItem('biome', nextBiome);
+      events.push(
+        this.toast(
+          `地貌切换为「${biome ? biome.name : nextBiome}」，不兼容的「${removed.join('、')}」已收回`,
+          2200,
+        ),
+      );
+    }
+    this.save();
+    return { ok: true, changed: true, removed, tile: { ...tile }, events };
+  }
+
+  unlockCatalog(type, id) {
+    if (type === 'sky') return this.buySky(id);
+    const list = type === 'biome' ? BIOMES : type === 'flora' ? FLORA : type === 'fauna' ? FAUNA : null;
+    if (!list) return { ok: false, reason: 'invalidType', events: [] };
+    const key = type === 'biome' ? 'biomes' : type;
+    const item = list.find((entry) => entry.id === id);
+    if (!item) return { ok: false, reason: 'invalid', events: [] };
+    if (this.state.catalog[key].includes(id)) {
+      return { ok: true, already: true, cost: 0, events: [] };
+    }
+    if (this.state.gold < item.cost) {
+      return {
+        ok: false,
+        reason: 'noGold',
+        cost: item.cost,
+        events: [this.toast(`金币不足：解锁「${item.name}」需要 ${item.cost} 金币`, 2000)],
+      };
+    }
+    this.state.gold -= item.cost;
+    this.state.catalog[key].push(id);
+    this.save();
+    const label = type === 'biome' ? '地貌' : type === 'flora' ? '植物' : '动物';
+    return {
+      ok: true,
+      cost: item.cost,
+      events: [this.toast(`解锁${label}「${item.name}」，-${item.cost} 金币`, 1600)],
+    };
+  }
+
+  // ---------- Sky ----------
+  skyView() {
+    const owned = this.state.sky.owned;
+    const placed = this.state.sky.placed;
+    const items = SKY_ITEMS.map((item) => ({
+      ...item,
+      owned: owned.includes(item.id),
+      placed: placed.includes(item.id),
+    }));
+    return {
+      items,
+      ownedCount: owned.length,
+      placedCount: placed.filter((id) => owned.includes(id)).length,
+      total: SKY_ITEMS.length,
+    };
+  }
+
+  buySky(id) {
+    const item = SKY_ITEMS.find((entry) => entry.id === id);
+    if (!item) return { ok: false, reason: 'invalid', events: [] };
+    if (this.state.sky.owned.includes(id)) {
+      return { ok: true, already: true, cost: 0, events: [] };
+    }
+    if (this.state.gold < item.cost) {
+      return {
+        ok: false,
+        reason: 'noGold',
+        cost: item.cost,
+        events: [this.toast(`金币不足：解锁「${item.name}」需要 ${item.cost} 金币`, 2000)],
+      };
+    }
+    this.state.gold -= item.cost;
+    this.state.sky.owned.push(id);
+    this.state.sky.placed.push(id);
+    this.save();
+    return {
+      ok: true,
+      cost: item.cost,
+      events: [this.toast(`点亮星空装饰「${item.name}」，-${item.cost} 金币`, 1600)],
+    };
+  }
+
+  toggleSky(id) {
+    if (!SKY_ITEMS.some((item) => item.id === id)) {
+      return { ok: false, reason: 'invalid', events: [] };
+    }
+    if (!this.state.sky.owned.includes(id)) {
+      return { ok: false, reason: 'locked', events: [this.toast('尚未拥有这件星空装饰', 1600)] };
+    }
+    const placed = this.state.sky.placed;
+    const idx = placed.indexOf(id);
+    let nowPlaced;
+    if (idx >= 0) {
+      placed.splice(idx, 1);
+      nowPlaced = false;
+    } else {
+      placed.push(id);
+      nowPlaced = true;
+    }
+    this.save();
+    return { ok: true, placed: nowPlaced, events: [] };
+  }
+
+  // ---------- World info ----------
+  worldInfo(epochId) {
+    const fallback = epochOfVolume(this.state.volume);
+    const epoch = (epochId && epochById(epochId)) || fallback;
+    const info = infoOfEpoch(epoch.id);
+    const tl = this.timelineView(epoch.id);
+    const prog = this.epochProgress(epoch.id);
+    const sky = this.skyView();
+    const other = EPOCHS.find((e) => e.id !== epoch.id) || epoch;
+    const pct = prog.total ? Math.round((prog.visible / prog.total) * 100) : 0;
+    const clearedText =
+      prog.cleared > 0
+        ? `你已驱散 ${prog.cleared} 格时间迷雾，点亮 ${prog.visible}/${prog.total} 格地表（${pct}%）。`
+        : `中心 ${prog.visible} 格地表已经可见，其余 ${prog.total - prog.visible} 格仍被时间迷雾遮挡。`;
+    const nextText = tl.current
+      ? `下一节点：${tl.current.text}（+${tl.current.gold} 金币）`
+      : '本纪元时间线已全部完成，可以前往世界树切换下一卷。';
+    const worldStatus = `${info.worldBase}${clearedText}`;
+    return {
+      epochId: epoch.id,
+      epochName: epoch.name,
+      shortName: epoch.shortName,
+      era: epoch.era,
+      title: info.title,
+      timeStatus: info.timeStatus,
+      lead: info.lead,
+      worldBase: info.worldBase,
+      worldStatus,
+      nextText,
+      progress: {
+        done: tl.done,
+        total: tl.total,
+        visible: prog.visible,
+        tiles: prog.total,
+        cleared: prog.cleared,
+        pct,
+        fogCost: prog.fogCost,
+        milestones: prog.milestones,
+      },
+      sky: { owned: sky.ownedCount, total: sky.total, placed: sky.placedCount },
+      facts: info.facts,
+      sources: info.sources,
+      images: imagesOfEpoch(epoch.id),
+      other: {
+        epochId: other.id,
+        name: other.name,
+        era: other.era,
+        images: imagesOfEpoch(other.id),
+      },
+      allImages: allImages(),
     };
   }
 }

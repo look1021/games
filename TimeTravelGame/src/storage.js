@@ -1,8 +1,12 @@
-export function createLocalStorageAdapter(key) {
+export function createLocalStorageAdapter(key, legacyKey = null) {
   return {
     read() {
       try {
-        return globalThis.localStorage ? globalThis.localStorage.getItem(key) : null;
+        if (!globalThis.localStorage) return null;
+        const current = globalThis.localStorage.getItem(key);
+        if (current) return current;
+        if (legacyKey) return globalThis.localStorage.getItem(legacyKey);
+        return null;
       } catch {
         return null;
       }

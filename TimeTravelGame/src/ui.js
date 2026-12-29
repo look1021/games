@@ -1,7 +1,16 @@
 import { CONFIG, maxEnergyFor, productionFor } from './config.js';
 import { COLS, ROWS, cellIndex, itemName, maxLevelOf } from './engine.js';
+import { BIOMES, FLORA, FAUNA, isCompatible, getCatalogItem } from './world.js';
 
-const MODAL_IDS = ['modalEnergy', 'modalShop', 'modalUpgrade', 'modalTasks', 'modalTree'];
+const MODAL_IDS = [
+  'modalEnergy',
+  'modalShop',
+  'modalUpgrade',
+  'modalTree',
+  'modalInfo',
+  'modalFog',
+  'modalEdit',
+];
 
 const MOTHER_ICON = { dust: '✦', cell: '🧫', nerve: '⚡', vessel: '🩸' };
 const DUST_ICON = { 1: '🪨', 2: '✨', 3: '☄️', 4: '🪐', 5: '🌍', 6: '🌌' };
@@ -15,15 +24,41 @@ export function initUI(game) {
   const board = $('board');
   const mask = $('mask');
   const toastEl = $('toast');
-
-  let returnToEnergy = false;
-  let tapTimer = null;
-  let tapQueue = 0;
-  let lastPop = null;
+  const earthGrid = $('earthGrid');
 
   const toastQueue = [];
   let toastBusy = false;
+  let activeView = 'merge';
+  let editing = null;
+  let pendingFog = null;
+  let lpState = null;
+  let suppressEarthClick = false;
+  let lastPop = null;
 
+  // ---------- stage fit & stars ----------
+  function fit() {
+    const scale = Math.min(window.innerWidth / 720, window.innerHeight / 1280);
+    stage.style.transform = `translate(-50%, -50%) scale(${scale})`;
+  }
+
+  function buildStars() {
+    const frag = document.createDocumentFragment();
+    for (let i = 0; i < 90; i += 1) {
+      const dot = document.createElement('i');
+      dot.className = 'star';
+      dot.style.left = `${(i * 37.7) % 100}%`;
+      dot.style.top = `${(i * 61.3) % 100}%`;
+      dot.style.animationDelay = `${(i % 9) * 0.37}s`;
+      dot.style.opacity = `${0.35 + ((i * 7) % 5) * 0.12}`;
+      const size = 1 + (i % 3);
+      dot.style.width = `${size}px`;
+      dot.style.height = `${size}px`;
+      frag.appendChild(dot);
+    }
+    stars.appendChild(frag);
+  }
+
+  // ---------- toast ----------
   function showToast(text, ms = 1800) {
     if (!text) return;
     toastQueue.push({ text, ms });
@@ -56,17 +91,22 @@ export function initUI(game) {
     for (const ev of events) {
       if (!ev) continue;
       if (ev.type === 'toast') showToast(ev.text, ev.ms);
-      else if (ev.type === 'task') showToast(`任务达成：${ev.text || ''}  +${ev.gold} 金币`, 2000);
+      else if (ev.type === 'task') showToast(`时间线节点达成：${ev.text || ''}  +${ev.gold} 金币`, 2000);
       else if (ev.type === 'modal') openModal(ev.modal);
     }
   }
 
+  // ---------- modals ----------
   function openModal(id) {
     for (const mid of MODAL_IDS) {
       const el = $(mid);
       if (el) el.classList.toggle('show', mid === id);
     }
-    if (mask) mask.classList.remove('hidden');
+    if (mask) {
+      mask.classList.remove('hidden');
+      mask.classList.toggle('sheet-mode', id === 'modalEdit');
+      mask.classList.toggle('info-mode', id === 'modalInfo');
+    }
     if (id) refreshModal(id);
   }
 
@@ -75,16 +115,22 @@ export function initUI(game) {
       const el = $(mid);
       if (el) el.classList.remove('show');
     }
-    if (mask) mask.classList.add('hidden');
-    returnToEnergy = false;
+    if (mask) {
+      mask.classList.add('hidden');
+      mask.classList.remove('sheet-mode', 'info-mode');
+    }
+    editing = null;
+    pendingFog = null;
   }
 
   function refreshModal(id) {
     if (id === 'modalEnergy') renderTopup();
     else if (id === 'modalShop') renderShop();
-    else if (id === 'modalTasks') renderTasks();
-    else if (id === 'modalTree') renderTree();
     else if (id === 'modalUpgrade') renderUpgrade();
+    else if (id === 'modalTree') renderTree();
+    else if (id === 'modalInfo') renderInfo();
+    else if (id === 'modalFog') renderFogConfirm();
+    else if (id === 'modalEdit') renderEdit();
   }
 
   function refreshOpenModal() {
@@ -97,6 +143,7 @@ export function initUI(game) {
     }
   }
 
+  // ---------- top / volume / panel ----------
   function renderTop() {
     const s = game.state;
     $('goldVal').textContent = s.gold;
@@ -120,23 +167,21 @@ export function initUI(game) {
     const s = game.state;
     $('volName').textContent = s.volume === 2 ? '第二卷' : '第一卷';
     $('volSub').textContent = s.volume === 2 ? '生命的诞生' : '星球诞生';
-    $('volText').textContent = s.volume === 2 ? '切换至第一卷' : '切换至第二卷';
+    if (s.volume === 2) $('volText').textContent = '切换至第一卷';
+    else $('volText').textContent = s.wtUnlocked ? '切换至第二卷' : '解锁第二卷';
   }
 
   function renderPanel() {
-    const tasks = game.tasksView();
-    const done = tasks.filter((t) => t.done).length;
-    const pending = tasks.find((t) => !t.done);
-    $('taskTag').textContent = tasks.length
-      ? `当前任务 ${done}/${tasks.length}`
-      : '当前任务';
-    $('taskDesc').textContent = pending
-      ? `${pending.text}（+${pending.gold} 金币）`
-      : '本卷任务已全部完成';
+    const tl = game.timelineView();
+    $('taskTag').textContent = `时间线 · ${tl.shortName} ${tl.done}/${tl.total}`;
+    $('taskDesc').textContent = tl.current
+      ? `${tl.current.text}（+${tl.current.gold} 金币）`
+      : '本卷时间线已全部完成，可前往下一卷';
     const bar = $('taskBar').querySelector('i');
-    if (bar) bar.style.width = tasks.length ? `${(done / tasks.length) * 100}%` : '0%';
+    if (bar) bar.style.width = tl.total ? `${(tl.done / tl.total) * 100}%` : '0%';
   }
 
+  // ---------- merge board ----------
   function cellMarkup(cell) {
     if (!cell) return { cls: 'empty', html: '', label: '空格' };
     if (cell.kind === 'frozen') {
@@ -186,8 +231,7 @@ export function initUI(game) {
         if (selected && selected.r === r && selected.c === c) btn.classList.add('selected');
         if (lastPop && lastPop.r === r && lastPop.c === c) btn.classList.add('pop');
         if (info.html) btn.innerHTML = info.html;
-        if (cell) btn.setAttribute('aria-label', info.label);
-        else btn.setAttribute('aria-label', '空格');
+        btn.setAttribute('aria-label', info.label);
         frag.appendChild(btn);
       }
     }
@@ -195,17 +239,264 @@ export function initUI(game) {
     lastPop = null;
   }
 
+  // ---------- earth view ----------
+  function renderEarth() {
+    const view = game.worldView();
+    const prog = view.progress;
+    $('fogTitle').textContent = `${view.shortName} · 地球生态`;
+    $('fogSub').textContent = `已点亮 ${prog.visible}/${prog.total} 格 · 已驱散 ${prog.cleared} 格`;
+    $('fogCostTag').textContent = `下一格 ${prog.fogCost} 金币`;
+    earthGrid.innerHTML = view.tiles
+      .map((t) => {
+        if (t.fog) {
+          return `<button class="tile fog" type="button" data-r="${t.r}" data-c="${t.c}" aria-label="时间迷雾">
+            <span class="tile-fog-ico">☁️</span>
+            <span class="tile-fog-txt">时间迷雾</span>
+            <span class="tile-fog-cost">${prog.fogCost}🪙</span>
+          </button>`;
+        }
+        const badges = [];
+        if (t.floraIcon) badges.push(`<span class="tile-sp" title="${t.floraName}">${t.floraIcon}</span>`);
+        if (t.faunaIcon) badges.push(`<span class="tile-sp" title="${t.faunaName}">${t.faunaIcon}</span>`);
+        return `<button class="tile biome-${t.biome}" type="button" data-r="${t.r}" data-c="${t.c}" aria-label="${t.biomeName}">
+          <span class="tile-biome-ico">${t.biomeIcon}</span>
+          <span class="tile-name">${t.biomeName}</span>
+          ${badges.length ? `<span class="tile-badges">${badges.join('')}</span>` : ''}
+          <span class="tile-edit">长按编辑</span>
+        </button>`;
+      })
+      .join('');
+    const rewards = { 0.25: 2, 0.5: 3, 1: 5 };
+    const ms = [0.25, 0.5, 1]
+      .map((th) => {
+        const got = prog.milestones.includes(th);
+        return `<span class="ms ${got ? 'got' : ''}">${Math.round(th * 100)}% · 宝石+${rewards[th]}${got ? ' ✓' : ''}</span>`;
+      })
+      .join('');
+    $('fogMilestones').innerHTML = `<b>里程碑</b>${ms}`;
+  }
+
+  function cancelLongPress() {
+    if (lpState && lpState.timer) clearTimeout(lpState.timer);
+    lpState = null;
+  }
+
+  function handleLongPress(r, c) {
+    const tile = game.tileAt(r, c);
+    if (!tile) return;
+    if (tile.fog) {
+      showToast('先驱散这格时间迷雾才能编辑', 2000);
+      return;
+    }
+    editing = { r, c };
+    openModal('modalEdit');
+  }
+
+  function openFogConfirm(r, c) {
+    const tile = game.tileAt(r, c);
+    if (!tile || !tile.fog) return;
+    pendingFog = { r, c };
+    openModal('modalFog');
+  }
+
+  function renderFogConfirm() {
+    if (!pendingFog) return;
+    const cost = game.epochProgress().fogCost;
+    $('fogConfirmText').textContent = `花费 ${cost} 金币，驱散这格时间迷雾？（当前金币 ${game.state.gold}）`;
+    $('btnFogPay').textContent = `驱散（${cost} 金币）`;
+  }
+
+  // ---------- edit sheet ----------
+  function biomeChips(tile) {
+    const s = game.state;
+    return BIOMES.map((b) => {
+      const unlocked = s.catalog.biomes.includes(b.id);
+      const selected = tile.biome === b.id;
+      const cls = ['chip', selected ? 'selected' : '', unlocked ? '' : 'locked'].filter(Boolean).join(' ');
+      const tag = selected ? '<em>当前</em>' : unlocked ? '' : `<em>🔒 ${b.cost}🪙</em>`;
+      return `<button class="${cls}" type="button" data-kind="biome" data-id="${b.id}">
+        <span class="chip-ico">${b.icon}</span><span class="chip-name">${b.name}</span>${tag}
+      </button>`;
+    }).join('');
+  }
+
+  function speciesChips(type, list, tile) {
+    const s = game.state;
+    const unlockedList = type === 'flora' ? s.catalog.flora : s.catalog.fauna;
+    const currentId = tile[type];
+    const noneSelected = !currentId;
+    const none = `<button class="chip ${noneSelected ? 'selected' : ''}" type="button" data-kind="${type}" data-id="none">
+      <span class="chip-ico">🚫</span><span class="chip-name">无</span>${noneSelected ? '<em>当前</em>' : ''}
+    </button>`;
+    const chips = list
+      .map((item) => {
+        const unlocked = unlockedList.includes(item.id);
+        const compatible = isCompatible(type, item.id, tile.biome);
+        const selected = currentId === item.id;
+        const cls = [
+          'chip',
+          selected ? 'selected' : '',
+          !compatible ? 'incompat' : '',
+          unlocked && compatible ? '' : 'locked',
+        ]
+          .filter(Boolean)
+          .join(' ');
+        let tag = '';
+        if (selected) tag = '<em>当前</em>';
+        else if (!compatible) tag = '<em>不兼容</em>';
+        else if (!unlocked) tag = `<em>🔒 ${item.cost}🪙</em>`;
+        return `<button class="${cls}" type="button" data-kind="${type}" data-id="${item.id}">
+          <span class="chip-ico">${item.icon}</span><span class="chip-name">${item.name}</span>${tag}
+        </button>`;
+      })
+      .join('');
+    return none + chips;
+  }
+
+  function renderEdit() {
+    const body = $('editBody');
+    if (!editing) {
+      body.innerHTML = '';
+      return;
+    }
+    const { r, c } = editing;
+    const tile = game.tileAt(r, c);
+    if (!tile || tile.fog) {
+      body.innerHTML = '<h3>这块地还不能编辑</h3>';
+      return;
+    }
+    const biome = getCatalogItem('biome', tile.biome);
+    body.innerHTML = `
+      <div class="sheet-head">
+        <div>
+          <h3>编辑地块</h3>
+          <p>${biome.icon} ${biome.name} · 第 ${r + 1} 行 第 ${c + 1} 列</p>
+        </div>
+        <span class="sheet-badge">地貌 / 物种</span>
+      </div>
+      <div class="edit-sec">
+        <h4>地貌 <small>切换后不兼容的物种会自动收回</small></h4>
+        <div class="chips">${biomeChips(tile)}</div>
+      </div>
+      <div class="edit-sec">
+        <h4>植物 <small>与当前地貌不兼容时不可选</small></h4>
+        <div class="chips">${speciesChips('flora', FLORA, tile)}</div>
+      </div>
+      <div class="edit-sec">
+        <h4>动物 <small>未解锁可花金币解锁</small></h4>
+        <div class="chips">${speciesChips('fauna', FAUNA, tile)}</div>
+      </div>
+    `;
+  }
+
+  // ---------- sky view ----------
+  function renderSky() {
+    const sky = game.skyView();
+    $('skyProgress').textContent = `已点亮 ${sky.ownedCount}/${sky.total} · 已摆放 ${sky.placedCount}`;
+    const placed = sky.items.filter((item) => item.placed);
+    $('skyScene').innerHTML = placed.length
+      ? placed
+          .map(
+            (item) =>
+              `<span class="sky-item" title="${item.name}" style="left:${item.x}%;top:${item.y}%;font-size:${item.size}px;width:${item.size + 20}px;height:${item.size + 20}px;">${item.icon}</span>`,
+          )
+          .join('')
+      : '<span class="sky-empty">星空还空着，去点亮一件装饰吧</span>';
+    $('skyList').innerHTML = sky.items
+      .map((item) => {
+        const cls = ['sky-card', item.owned ? 'owned' : '', item.placed ? 'placed' : '']
+          .filter(Boolean)
+          .join(' ');
+        const action = item.owned
+          ? `<em class="${item.placed ? 'on' : ''}">${item.placed ? '已摆放' : '未摆放'}</em>`
+          : `<em class="price">🔒 ${item.cost} 金币</em>`;
+        return `<button class="${cls}" type="button" data-sky="${item.id}">
+          <span class="sky-card-ico">${item.icon}</span>
+          <span class="sky-card-txt"><b>${item.name}</b><small>${item.desc}</small></span>
+          ${action}
+        </button>`;
+      })
+      .join('');
+  }
+
+  // ---------- timeline view ----------
+  function renderTimeline() {
+    const tl = game.timelineView();
+    $('timelineList').innerHTML = tl.nodes
+      .map((node, idx) => {
+        const isCurrent = tl.current && tl.current.id === node.id;
+        const stateCls = node.done ? 'done' : isCurrent ? 'current' : '';
+        const mark = node.done ? '✓' : isCurrent ? '▶' : String(idx + 1);
+        return `<div class="task-item ${stateCls}">
+          <span class="state">${mark}</span>
+          <span class="txt">${node.text}</span>
+          <span class="rw">+${node.gold} 金币</span>
+        </div>`;
+      })
+      .join('');
+  }
+
+  // ---------- info modal ----------
+  function renderInfo() {
+    const info = game.worldInfo();
+    const fig = (img) => `<figure class="info-fig">
+      <img src="${img.src}" alt="${img.title}" loading="lazy" />
+      <figcaption><b>${img.title}</b><span>${img.caption}</span></figcaption>
+    </figure>`;
+    const sources = info.sources
+      .map(
+        (s) => `<li>
+          <b>${s.name}</b>
+          <p>${s.quote}</p>
+          ${s.url ? `<a href="${s.url}" target="_blank" rel="noopener">查看来源</a>` : ''}
+        </li>`,
+      )
+      .join('');
+    $('infoBody').innerHTML = `
+      <div class="info-head">
+        <span class="info-kicker">时间线情报 · ${info.epochName}</span>
+        <h3>${info.title}</h3>
+        <p class="info-time">🕰️ ${info.timeStatus}</p>
+      </div>
+      <p class="info-lead">${info.lead}</p>
+      <div class="info-stats">
+        <div><span>时间线节点</span><b>${info.progress.done}/${info.progress.total}</b></div>
+        <div><span>地表点亮</span><b>${info.progress.visible}/${info.progress.tiles}</b></div>
+        <div><span>驱散迷雾</span><b>${info.progress.cleared} 格</b></div>
+        <div><span>星空装饰</span><b>${info.sky.owned}/${info.sky.total}</b></div>
+      </div>
+      <section class="info-card">
+        <h4>此刻的世界</h4>
+        <p>${info.worldStatus}</p>
+        <p class="info-next">${info.nextText}</p>
+        <ul class="info-facts">${info.facts.map((f) => `<li>${f}</li>`).join('')}</ul>
+      </section>
+      <section class="info-section">
+        <h4>漫画科普 · ${info.shortName}</h4>
+        <div class="info-figs">${info.images.map(fig).join('')}</div>
+      </section>
+      <section class="info-card">
+        <h4>官方资料摘录</h4>
+        <ul class="info-sources">${sources}</ul>
+      </section>
+      <section class="info-section">
+        <h4>另一纪元 · ${info.other.name}</h4>
+        <div class="info-figs">${info.other.images.map(fig).join('')}</div>
+      </section>
+    `;
+  }
+
+  // ---------- energy / shop / upgrade / tree ----------
   function renderTopup() {
     const s = game.state;
     $('eNow').textContent = s.energy;
     $('eMax').textContent = maxEnergyFor(s.level);
     $('topupList').innerHTML = CONFIG.topup
       .map(
-        (opt) =>
-          `<button class="opt" type="button" data-cost="${opt.cost}">
-            <span>补充 ${opt.gain} 能量<small>立即到账，不超过能量上限</small></span>
-            <span class="price">💎 ${opt.cost}</span>
-          </button>`,
+        (opt) => `<button class="opt" type="button" data-cost="${opt.cost}">
+          <span>补充 ${opt.gain} 能量<small>立即到账，不超过能量上限</small></span>
+          <span class="price">💎 ${opt.cost}</span>
+        </button>`,
       )
       .join('');
   }
@@ -215,9 +506,7 @@ export function initUI(game) {
     $('shopGem').textContent = s.gems;
     $('skuList').innerHTML = CONFIG.skus
       .map((sku) => {
-        const sub = s.firstBuyUsed
-          ? '宝石立即到账'
-          : `首购双倍，可得 ${sku.gems * 2} 宝石`;
+        const sub = s.firstBuyUsed ? '宝石立即到账' : `首购双倍，可得 ${sku.gems * 2} 宝石`;
         return `<button class="opt" type="button" data-sku="${sku.id}">
           <span>宝石 ×${sku.gems}<small>${sub}</small></span>
           <span class="price">¥ ${sku.price}</span>
@@ -241,42 +530,16 @@ export function initUI(game) {
       const goldPart = s.gold >= info.cost ? '，金币已足够' : `，当前金币 ${s.gold}/${info.cost}`;
       note = `解锁世界树需先合成太阳系（当前最高等级 ${s.maxLevel}/6）${goldPart}。`;
     } else if (!info.canAfford) {
-      note = `金币不足：当前 ${s.gold} / ${info.cost}。完成任务与合成掉落可获得金币。`;
+      note = `金币不足：当前 ${s.gold} / ${info.cost}。完成时间线节点与合成掉落可获得金币。`;
     } else if (info.level === 1) {
-      note = `升级后能量上限提升至 ${maxEnergyFor(2)}，并解锁世界树与第二卷「生命的诞生」。`;
+      note = `升级后解锁世界树与第二卷「生命的诞生」；能量上限保持 ${maxEnergyFor(2)}。`;
     } else {
-      note = `升级后能量上限提升至 ${maxEnergyFor(info.level + 1)}，单次产出 ${productionFor(info.level + 1)}（每 3 级 +1）。`;
+      note = `升级后母体单次产出 ${productionFor(info.level + 1)}（每 3 级 +1）；能量上限保持 ${maxEnergyFor(info.level + 1)}。`;
     }
     $('upNote').textContent = note;
     const btn = $('btnUpgrade');
     btn.disabled = !info.canUpgrade;
     btn.textContent = info.maxed ? '已满级' : `升级（${info.cost} 金币）`;
-  }
-
-  function renderTasks() {
-    const s = game.state;
-    const tasks = game.tasksView();
-    const done = tasks.filter((t) => t.done).length;
-    $('taskVolTag').textContent = s.volume === 2 ? '第二卷' : '第一卷';
-    $('taskSub').textContent = s.volume === 2 ? '生命的诞生' : '星球诞生';
-    $('taskGold').textContent = s.gold;
-    const list = $('taskList');
-    list.innerHTML = tasks
-      .map(
-        (t) =>
-          `<div class="task-item ${t.done ? 'done' : ''}">
-            <span class="state">${t.done ? '✓' : '○'}</span>
-            <span class="txt">${t.text}</span>
-            <span class="rw">+${t.gold} 金币</span>
-          </div>`,
-      )
-      .join('');
-    if (tasks.length) {
-      const tail = document.createElement('div');
-      tail.className = 'task-item';
-      tail.innerHTML = `<span class="state">${done === tasks.length ? '✓' : '…'}</span><span class="txt">完成进度 ${done}/${tasks.length}</span>`;
-      list.appendChild(tail);
-    }
   }
 
   function renderTree() {
@@ -289,10 +552,9 @@ export function initUI(game) {
         badge: inV1 ? '当前所在' : '已解锁',
         desc: '母体产出碎石子，合成太阳系并升级后解锁世界树。',
         stateClass: inV1 ? 'current' : '',
-        locked: false,
-        vol: 1,
         disabled: inV1,
         go: inV1 ? '当前所在' : '回到第一卷',
+        vol: 1,
       },
       {
         title: '第二卷 · 生命的诞生',
@@ -301,30 +563,32 @@ export function initUI(game) {
           ? '细胞、神经、血管三母体；合成线虫与环节动物。'
           : '完成第一卷并升级后开启。',
         stateClass: !inV1 ? 'current' : unlocked ? '' : 'locked',
-        locked: !unlocked,
+        disabled: inV1 && !unlocked,
+        go: !inV1 ? '当前所在' : unlocked ? '进入第二卷' : '未解锁',
         vol: 2,
-        disabled: !unlocked || !inV1,
-        go: !inV1 ? '当前所在' : unlocked ? '进入第二卷' : '尚未解锁',
       },
     ];
     $('treeList').innerHTML = nodes
       .map(
-        (n) =>
-          `<div class="tree-node ${n.stateClass}">
-            <h4>${n.title}<em>${n.badge}</em></h4>
-            <p>${n.desc}</p>
-            <button class="node-go" type="button" data-vol="${n.vol}" ${n.disabled ? 'disabled' : ''}>${n.go}</button>
-          </div>`,
+        (n) => `<div class="tree-node ${n.stateClass}">
+          <h4>${n.title}<em>${n.badge}</em></h4>
+          <p>${n.desc}</p>
+          <button class="node-go" type="button" data-vol="${n.vol}" ${n.disabled ? 'disabled' : ''}>${n.go}</button>
+        </div>`,
       )
       .join('');
-    const next = $('btnNextVol');
-    if (inV1) {
-      next.textContent = '前往第二卷 · 生命的诞生';
-      next.disabled = !unlocked;
-    } else {
-      next.textContent = '回到第一卷 · 星球诞生';
-      next.disabled = false;
+  }
+
+  // ---------- views & render ----------
+  function setView(view) {
+    activeView = view;
+    for (const name of ['merge', 'earth', 'sky', 'timeline']) {
+      const sec = $(`view${name.charAt(0).toUpperCase()}${name.slice(1)}`);
+      if (sec) sec.classList.toggle('active', name === view);
+      const btn = document.querySelector(`#nav button[data-nav="${name}"]`);
+      if (btn) btn.classList.toggle('active', name === view);
     }
+    renderAll();
   }
 
   function renderAll() {
@@ -332,80 +596,10 @@ export function initUI(game) {
     renderVolume();
     renderPanel();
     renderBoard();
+    renderEarth();
+    renderSky();
+    renderTimeline();
     refreshOpenModal();
-  }
-
-  function stopTapLoop() {
-    if (tapTimer) clearInterval(tapTimer);
-    tapTimer = null;
-    tapQueue = 0;
-  }
-
-  function doTap(r, c) {
-    const res = game.tapMother(r, c);
-    if (res.ok && res.target) lastPop = res.target;
-    processEvents(res.events);
-    renderAll();
-    if (!res.ok && (res.reason === 'noEnergy' || res.reason === 'boardFull')) {
-      stopTapLoop();
-    }
-  }
-
-  function queueTap(r, c) {
-    if (tapTimer) {
-      if (tapQueue < 3) tapQueue += 1;
-      return;
-    }
-    doTap(r, c);
-    if (game.state.energy <= 0) return;
-    tapTimer = setInterval(() => {
-      if (tapQueue > 0) {
-        tapQueue -= 1;
-        doTap(r, c);
-      } else {
-        stopTapLoop();
-      }
-    }, 120);
-  }
-
-  function handleCellClick(r, c) {
-    const res = game.clickCell(r, c);
-    if (res.ok && res.target) lastPop = res.target;
-    processEvents(res.events);
-    renderAll();
-  }
-
-  function enterVol(v) {
-    const res = game.enterVolume(v);
-    if (!res.ok) {
-      processEvents(res.events);
-      return;
-    }
-    closeModals();
-    showToast(v === 2 ? '进入第二卷 · 生命的诞生' : '回到第一卷 · 星球诞生', 1500);
-    renderAll();
-  }
-
-  function fit() {
-    const s = Math.min(window.innerWidth / 720, window.innerHeight / 1280);
-    stage.style.transform = `translate(-50%, -50%) scale(${s})`;
-  }
-
-  function buildStars() {
-    const frag = document.createDocumentFragment();
-    for (let i = 0; i < 84; i += 1) {
-      const star = document.createElement('i');
-      star.className = 'star';
-      const size = 1 + Math.random() * 2.6;
-      star.style.width = `${size}px`;
-      star.style.height = `${size}px`;
-      star.style.left = `${Math.random() * 100}%`;
-      star.style.top = `${Math.random() * 100}%`;
-      star.style.animationDelay = `${Math.random() * 4}s`;
-      star.style.opacity = `${0.25 + Math.random() * 0.6}`;
-      frag.appendChild(star);
-    }
-    stars.appendChild(frag);
   }
 
   // ---------- events ----------
@@ -414,112 +608,195 @@ export function initUI(game) {
     if (!btn) return;
     const r = Number(btn.dataset.r);
     const c = Number(btn.dataset.c);
-    if (btn.classList.contains('mother')) queueTap(r, c);
-    else handleCellClick(r, c);
+    const res = game.clickCell(r, c);
+    if (res && res.target) lastPop = { r: res.target.r, c: res.target.c };
+    processEvents(res.events || []);
+    renderAll();
   });
 
-  mask.addEventListener('click', (e) => {
-    if (e.target === mask || e.target.closest('[data-close]')) closeModals();
+  earthGrid.addEventListener('click', (e) => {
+    const tileEl = e.target.closest('.tile');
+    if (!tileEl) return;
+    if (suppressEarthClick) {
+      suppressEarthClick = false;
+      return;
+    }
+    const r = Number(tileEl.dataset.r);
+    const c = Number(tileEl.dataset.c);
+    const tile = game.tileAt(r, c);
+    if (!tile) return;
+    if (tile.fog) {
+      openFogConfirm(r, c);
+      return;
+    }
+    const b = getCatalogItem('biome', tile.biome);
+    const f = tile.flora ? getCatalogItem('flora', tile.flora) : null;
+    const a = tile.fauna ? getCatalogItem('fauna', tile.fauna) : null;
+    const parts = [b ? b.name : '', f ? f.name : '', a ? a.name : ''].filter(Boolean);
+    showToast(`${parts.join(' · ')}（长按地块编辑）`, 1500);
+  });
+
+  earthGrid.addEventListener('pointerdown', (e) => {
+    if (e.button !== undefined && e.button !== 0) return;
+    const tileEl = e.target.closest('.tile');
+    if (!tileEl) return;
+    cancelLongPress();
+    const r = Number(tileEl.dataset.r);
+    const c = Number(tileEl.dataset.c);
+    lpState = {
+      r,
+      c,
+      x: e.clientX,
+      y: e.clientY,
+      fired: false,
+      timer: setTimeout(() => {
+        if (!lpState) return;
+        lpState.fired = true;
+        suppressEarthClick = true;
+        handleLongPress(r, c);
+        setTimeout(() => {
+          suppressEarthClick = false;
+        }, 400);
+      }, 500),
+    };
+  });
+
+  earthGrid.addEventListener('pointermove', (e) => {
+    if (!lpState || lpState.fired) return;
+    if (Math.hypot(e.clientX - lpState.x, e.clientY - lpState.y) > 8) cancelLongPress();
+  });
+
+  earthGrid.addEventListener('pointerup', () => {
+    if (lpState && !lpState.fired) cancelLongPress();
+  });
+  earthGrid.addEventListener('pointercancel', cancelLongPress);
+  earthGrid.addEventListener('pointerleave', () => {
+    if (lpState && !lpState.fired) cancelLongPress();
+  });
+  earthGrid.addEventListener('contextmenu', (e) => e.preventDefault());
+
+  $('editBody').addEventListener('click', (e) => {
+    const btn = e.target.closest('.chip');
+    if (!btn || !editing) return;
+    const kind = btn.dataset.kind;
+    const id = btn.dataset.id;
+    const { r, c } = editing;
+    const tile = game.tileAt(r, c);
+    if (!tile || tile.fog) return;
+    let res = null;
+    if (kind === 'biome') {
+      if (tile.biome === id) return;
+      if (!game.state.catalog.biomes.includes(id)) {
+        res = game.unlockCatalog('biome', id);
+      } else {
+        res = game.editTile(r, c, { biome: id });
+      }
+    } else {
+      const type = kind;
+      if (id === 'none') {
+        if (tile[type] === null) return;
+        res = game.editTile(r, c, { [type]: null });
+      } else if (!isCompatible(type, id, tile.biome)) {
+        const item = getCatalogItem(type, id);
+        showToast(`「${item ? item.name : id}」与当前地貌不兼容`, 1800);
+        return;
+      } else {
+        const list = type === 'flora' ? game.state.catalog.flora : game.state.catalog.fauna;
+        if (!list.includes(id)) res = game.unlockCatalog(type, id);
+        else if (tile[type] === id) res = game.editTile(r, c, { [type]: null });
+        else res = game.editTile(r, c, { [type]: id });
+      }
+    }
+    if (res) processEvents(res.events || []);
+    renderAll();
+  });
+
+  $('btnFogPay').addEventListener('click', () => {
+    if (!pendingFog) {
+      closeModals();
+      return;
+    }
+    const { r, c } = pendingFog;
+    const res = game.clearFog(r, c);
+    processEvents(res.events || []);
+    pendingFog = null;
+    closeModals();
+    renderAll();
+  });
+
+  $('skyList').addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-sky]');
+    if (!btn) return;
+    const id = btn.dataset.sky;
+    const owned = game.state.sky.owned.includes(id);
+    const res = owned ? game.toggleSky(id) : game.buySky(id);
+    processEvents(res.events || []);
+    renderAll();
+  });
+
+  $('treeList').addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-vol]');
+    if (!btn || btn.disabled) return;
+    const res = game.enterVolume(Number(btn.dataset.vol));
+    processEvents(res.events || []);
+    closeModals();
+    setView('merge');
+  });
+
+  $('nav').addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-nav]');
+    if (!btn) return;
+    setView(btn.dataset.nav);
+  });
+
+  $('btnGold').addEventListener('click', () => setView('timeline'));
+  $('btnEnergy').addEventListener('click', () => openModal('modalEnergy'));
+  $('btnGem').addEventListener('click', () => openModal('modalShop'));
+  $('btnShop').addEventListener('click', () => openModal('modalShop'));
+  $('lvTag').addEventListener('click', () => openModal('modalUpgrade'));
+  $('btnInfo').addEventListener('click', () => openModal('modalInfo'));
+  $('btnInfoBig').addEventListener('click', () => openModal('modalInfo'));
+  $('btnTree').addEventListener('click', () => openModal('modalTree'));
+
+  $('volText').addEventListener('click', () => {
+    const target = game.state.volume === 2 ? 1 : 2;
+    if (target === 2 && !game.state.wtUnlocked) {
+      openModal('modalTree');
+      return;
+    }
+    const res = game.enterVolume(target);
+    processEvents(res.events || []);
+    setView('merge');
   });
 
   $('topupList').addEventListener('click', (e) => {
     const btn = e.target.closest('[data-cost]');
     if (!btn) return;
-    const cost = Number(btn.dataset.cost);
-    const res = game.topUp(cost);
-    processEvents(res.events);
-    if (!res.ok && res.reason === 'noGems') {
-      returnToEnergy = true;
-      openModal('modalShop');
-      return;
-    }
-    renderAll();
+    const res = game.topUp(Number(btn.dataset.cost));
+    processEvents(res.events || []);
+    if (!res.ok && res.reason === 'noGems') openModal('modalShop');
+    else renderAll();
   });
 
   $('skuList').addEventListener('click', (e) => {
     const btn = e.target.closest('[data-sku]');
     if (!btn) return;
     const res = game.buySku(btn.dataset.sku);
-    processEvents(res.events);
+    processEvents(res.events || []);
     renderAll();
-    if (res.ok && returnToEnergy) {
-      returnToEnergy = false;
-      openModal('modalEnergy');
-    }
-  });
-
-  $('treeList').addEventListener('click', (e) => {
-    const btn = e.target.closest('[data-vol]');
-    if (!btn || btn.disabled) return;
-    enterVol(Number(btn.dataset.vol));
-  });
-
-  $('btnNextVol').addEventListener('click', () => {
-    if (game.state.volume === 1) {
-      if (!game.state.wtUnlocked) {
-        showToast('世界树尚未开放：完成第一卷并升级后解锁');
-        return;
-      }
-      enterVol(2);
-    } else {
-      enterVol(1);
-    }
   });
 
   $('btnUpgrade').addEventListener('click', () => {
     const res = game.upgrade();
-    if (!res.ok) {
-      const msg =
-        res.reason === 'needMaxLevel'
-          ? '需先合成太阳系（最高 Lv.6）才能升级'
-          : res.reason === 'noGold'
-            ? '金币不足'
-            : res.reason === 'maxed'
-              ? '已达最高等级'
-              : '暂时无法升级';
-      showToast(msg);
-      renderAll();
-      return;
-    }
-    processEvents(res.events);
+    processEvents(res.events || []);
     renderAll();
   });
 
-  $('btnGold').addEventListener('click', () => openModal('modalTasks'));
-  $('btnEnergy').addEventListener('click', () => openModal('modalEnergy'));
-  $('btnGem').addEventListener('click', () => {
-    returnToEnergy = false;
-    openModal('modalShop');
+  mask.addEventListener('click', (e) => {
+    if (e.target === mask) closeModals();
   });
-  $('btnShop').addEventListener('click', () => {
-    returnToEnergy = false;
-    openModal('modalShop');
-  });
-  $('lvTag').addEventListener('click', () => openModal('modalUpgrade'));
-
-  $('volText').addEventListener('click', () => {
-    enterVol(game.state.volume === 1 ? 2 : 1);
-  });
-
-  document.querySelectorAll('#nav button').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const nav = btn.dataset.nav;
-      if (nav === 'merge') openModal('modalTasks');
-      else if (nav === 'tree') {
-        if (!game.state.wtUnlocked) {
-          showToast('世界树尚未开放：完成第一卷并升级后解锁', 2200);
-          return;
-        }
-        openModal('modalTree');
-      } else if (nav === 'shop') {
-        returnToEnergy = false;
-        openModal('modalShop');
-      }
-    });
-  });
-
-  document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') closeModals();
+  document.querySelectorAll('[data-close]').forEach((btn) => {
+    btn.addEventListener('click', closeModals);
   });
 
   window.addEventListener('resize', fit);
@@ -527,10 +804,8 @@ export function initUI(game) {
   buildStars();
   fit();
   renderAll();
-
   setInterval(() => {
-    const gained = game.tick();
+    game.tick();
     renderTop();
-    if (gained > 0) refreshOpenModal();
   }, 500);
 }

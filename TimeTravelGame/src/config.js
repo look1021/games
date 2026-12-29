@@ -4,12 +4,17 @@ export const ROWS = 9;
 export const CONFIG = {
   initial: { gold: 0, energy: 30, gems: 30, level: 1 },
   energy: {
-    maxBase: 40,
-    maxPerLevel: 4,
-    regenSeconds: 60,
+    maxBase: 100,
+    maxPerLevel: 0,
+    regenSeconds: 300,
     offlineCapHours: 8,
   },
   level: { max: 10, upgradeCostBase: 20 },
+  fog: {
+    baseCost: 8,
+    step: 2,
+    maxCost: 24,
+  },
   topup: [
     { cost: 10, gain: 10 },
     { cost: 20, gain: 24 },
@@ -28,7 +33,8 @@ export const CONFIG = {
     5: { chance: 1, amount: 4 },
     6: { chance: 1, amount: 8 },
   },
-  saveKey: 'lumenv22.prototype.v1',
+  saveKey: 'lumenv30.save.v1',
+  legacySaveKey: 'lumenv22.prototype.v1',
 };
 
 export function maxEnergyFor(level) {
