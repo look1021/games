@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#070b22" />
+  <title>拾光·世界树</title>
+  <link rel="stylesheet" href="./styles/main.css" />
+</head>
+<body>
+  <div id="viewport">
+    <div id="stage">
+      <div id="stars" aria-hidden="true"></div>
+
+      <header id="topbar">
+        <button id="btnGold" class="res" type="button" aria-label="金币与任务">
+          <span class="ico">🪙</span><b id="goldVal">0</b>
+        </button>
+        <button id="btnEnergy" class="res" type="button" aria-label="能量">
+          <span class="ico">⚡</span><b id="energyVal">30</b>
+          <i id="plusEnergy">＋</i>
+          <small id="energyCd"></small>
+        </button>
+        <button id="btnGem" class="res" type="button" aria-label="宝石">
+          <span class="ico">💎</span><b id="gemVal">30</b>
+          <i id="plusGem">＋</i>
+        </button>
+        <button id="btnShop" type="button">商店</button>
+        <button id="lvTag" type="button" title="升级">Lv.1</button>
+      </header>
+
+      <div id="volumeBar">
+        <div class="vol-main">
+          <span id="volName">第一卷</span>
+          <span id="volSub">星球诞生</span>
+        </div>
+        <button id="volText" type="button">切换世界</button>
+      </div>
+
+      <section id="panel">
+        <div class="panel-head">
+          <span id="taskTag">当前任务</span>
+        </div>
+        <div id="taskDesc">用母体产出 1 块碎石子（Lv1）</div>
+        <div id="taskBar"><i></i></div>
+      </section>
+
+      <main id="board" aria-label="合成棋盘"></main>
+
+      <nav id="nav">
+        <button data-nav="merge" type="button"><span>✦</span>合成</button>
+        <button data-nav="tree" type="button"><span>🌳</span>世界树</button>
+        <button data-nav="shop" type="button"><span>💎</span>商店</button>
+      </nav>
+
+      <div id="mask" class="hidden">
+        <div class="modal" id="modalEnergy" role="dialog" aria-modal="true">
+          <h3>补充能量</h3>
+          <p class="energy-line">当前能量 <b id="eNow">30</b> / <span id="eMax">40</span></p>
+          <div id="topupList" class="opt-list"></div>
+          <button class="close" type="button" data-close>关闭</button>
+        </div>
+
+        <div class="modal" id="modalShop" role="dialog" aria-modal="true">
+          <h3>宝石商店</h3>
+          <p class="gem-line">当前宝石 <b id="shopGem">30</b></p>
+          <div id="skuList" class="opt-list"></div>
+          <button class="close" type="button" data-close>关闭</button>
+        </div>
+
+        <div class="modal" id="modalTasks" role="dialog" aria-modal="true">
+          <h3>任务清单</h3>
+          <p class="sub-line"><span id="taskVolTag">第一卷</span><span id="taskSub">星球诞生</span></p>
+          <div id="taskList" class="task-list"></div>
+          <p class="gold-line">当前金币 <b id="taskGold">0</b></p>
+          <button class="close" type="button" data-close>关闭</button>
+        </div>
+
+        <div class="modal" id="modalTree" role="dialog" aria-modal="true">
+          <h3>世界树</h3>
+          <div id="treeList" class="tree-list"></div>
+          <button id="btnNextVol" class="gold-btn" type="button">前往下一卷</button>
+          <button class="close" type="button" data-close>关闭</button>
+        </div>
+
+        <div class="modal" id="modalUpgrade" role="dialog" aria-modal="true">
+          <h3>母体升级</h3>
+          <div class="up-grid">
+            <div><span>当前等级</span><b id="upLv">Lv.1</b></div>
+            <div><span>能量上限</span><b id="upCap">40</b></div>
+            <div><span>单次产出</span><b id="upProd">1</b></div>
+            <div><span>升级花费</span><b id="upCost">20 金币</b></div>
+          </div>
+          <p id="upNote" class="up-note"></p>
+          <button id="btnUpgrade" class="gold-btn" type="button">升级</button>
+          <button class="close" type="button" data-close>关闭</button>
+        </div>
+      </div>
+
+      <div id="toast" aria-live="polite"></div>
+    </div>
+  </div>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,47 @@
+export const COLS = 7;
+export const ROWS = 9;
+
+export const CONFIG = {
+  initial: { gold: 0, energy: 30, gems: 30, level: 1 },
+  energy: {
+    maxBase: 40,
+    maxPerLevel: 4,
+    regenSeconds: 60,
+    offlineCapHours: 8,
+  },
+  level: { max: 10, upgradeCostBase: 20 },
+  topup: [
+    { cost: 10, gain: 10 },
+    { cost: 20, gain: 24 },
+    { cost: 40, gain: 56 },
+  ],
+  skus: [
+    { id: 's1', price: 6, gems: 60 },
+    { id: 's2', price: 30, gems: 330 },
+    { id: 's3', price: 128, gems: 760 },
+    { id: 's4', price: 648, gems: 1460 },
+  ],
+  drops: {
+    2: { chance: 0.3, amount: 1 },
+    3: { chance: 0.5, amount: 2 },
+    4: { chance: 1, amount: 2 },
+    5: { chance: 1, amount: 4 },
+    6: { chance: 1, amount: 8 },
+  },
+  saveKey: 'lumenv22.prototype.v1',
+};
+
+export function maxEnergyFor(level) {
+  const lv = Math.max(1, Math.min(CONFIG.level.max, Math.floor(Number(level) || 1)));
+  return CONFIG.energy.maxBase + CONFIG.energy.maxPerLevel * (lv - 1);
+}
+
+export function productionFor(level) {
+  const lv = Math.max(1, Math.floor(Number(level) || 1));
+  return 1 + Math.floor((lv - 1) / 3);
+}
+
+export function upgradeCostFor(level) {
+  const lv = Math.max(1, Math.min(CONFIG.level.max, Math.floor(Number(level) || 1)));
+  return CONFIG.level.upgradeCostBase * lv;
+}
