@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#050817" />
+  <title>拾光·世界树</title>
+  <link rel="stylesheet" href="./styles/main.css" />
+</head>
+<body>
+  <div id="viewport">
+    <div id="stage">
+      <div id="stars"></div>
+
+      <header id="topbar">
+        <button id="btnGold" class="res" type="button" aria-label="金币与时间线">
+          <span class="ico">🪙</span><b id="goldVal">0</b>
+        </button>
+        <button id="btnEnergy" class="res" type="button" aria-label="补充能量">
+          <span class="ico">⚡</span><b id="energyVal">30</b><i>+</i>
+          <span id="energyCd">05:00 后 +1</span>
+        </button>
+        <button id="btnGem" class="res" type="button" aria-label="宝石商店">
+          <span class="ico">💎</span><b id="gemVal">30</b><i>+</i>
+        </button>
+        <button id="btnShop" type="button">商店</button>
+        <button id="lvTag" type="button" aria-label="世界树等级">Lv.1</button>
+      </header>
+
+      <div id="volumeBar">
+        <div class="vol-main">
+          <span id="volName">第一卷</span>
+          <span id="volSub">星球诞生</span>
+        </div>
+        <button id="volText" type="button">切换世界</button>
+      </div>
+
+      <section id="panel">
+        <div class="panel-head">
+          <span id="taskTag">时间线 0/6</span>
+          <button id="btnInfo" class="info-btn" type="button">📖 情报</button>
+        </div>
+        <div id="taskList" class="task-strip" aria-label="当前时间线任务列表"></div>
+        <div id="taskBar"><i></i></div>
+      </section>
+
+      <main id="viewArea">
+        <section id="viewMerge" class="view active" aria-label="合成棋盘">
+          <div id="board"></div>
+          <div id="warehouse" class="warehouse">
+            <div class="wh-head">
+              <b>🧺 小仓库</b>
+              <span id="whCount">0/12</span>
+            </div>
+            <div id="whList" class="wh-list"></div>
+          </div>
+        </section>
+
+        <section id="viewEarth" class="view" aria-label="地球生态">
+          <div class="earth-head">
+            <div class="earth-title">
+              <b id="fogTitle">时间迷雾</b>
+              <span id="fogSub">已点亮 4/24 格</span>
+            </div>
+            <span id="fogCostTag" class="pill">下一格 8 金币</span>
+          </div>
+          <div id="earthGrid" class="earth-grid"></div>
+          <div id="fogMilestones" class="milestones"></div>
+          <p class="hint">轻点迷雾格花金币驱散；长按已点亮地块 0.5 秒，编辑地貌与物种</p>
+        </section>
+
+        <section id="viewSky" class="view" aria-label="星空装饰">
+          <div class="sky-stage">
+            <div class="sky-head">
+              <b>拾光星空</b>
+              <span id="skyProgress">已点亮 1/6</span>
+            </div>
+            <div id="skyScene" class="sky-scene"></div>
+          </div>
+          <div id="skyList" class="sky-list"></div>
+        </section>
+
+        <section id="viewTimeline" class="view" aria-label="时间线">
+          <button id="btnInfoBig" class="info-hero" type="button">
+            <span class="ico">📖</span>
+            <span class="txt"><b>时间线情报</b><small>此刻的世界是什么样子？</small></span>
+            <em>查看</em>
+          </button>
+          <div id="timelineList" class="task-list timeline-list"></div>
+          <button id="btnTree" class="ghost-btn" type="button">🌳 世界树 · 切换世界</button>
+        </section>
+      </main>
+
+      <nav id="nav">
+        <button data-nav="merge" class="active" type="button"><span>✦</span>合成</button>
+        <button data-nav="earth" type="button"><span>🌍</span>地球</button>
+        <button data-nav="sky" type="button"><span>🌌</span>星空</button>
+        <button data-nav="timeline" type="button"><span>🕰️</span>时间线</button>
+      </nav>
+
+      <div id="mask" class="hidden">
+        <section class="modal" id="modalEnergy">
+          <h3>补充能量</h3>
+          <p class="sub">当前能量 <b id="eNow">0</b> / <b id="eMax">100</b> · 每 5 分钟恢复 1 点，离线最多 8 小时</p>
+          <div id="topupList" class="opt-list"></div>
+          <button class="close" data-close type="button">关闭</button>
+        </section>
+
+        <section class="modal" id="modalShop">
+          <h3>宝石商店</h3>
+          <p class="sub">当前宝石 <b id="shopGem">0</b></p>
+          <div id="skuList" class="opt-list"></div>
+          <button class="close" data-close type="button">关闭</button>
+        </section>
+
+        <section class="modal" id="modalUpgrade">
+          <h3>世界树升级</h3>
+          <div class="up-grid">
+            <div><span>当前等级</span><b id="upLv">Lv.1</b></div>
+            <div><span>能量上限</span><b id="upCap">100</b></div>
+            <div><span>单次产出</span><b id="upProd">1</b></div>
+            <div><span>升级花费</span><b id="upCost">20 金币</b></div>
+          </div>
+          <p id="upNote" class="up-note"></p>
+          <button id="btnUpgrade" class="gold-btn" type="button">升级</button>
+          <button class="close" data-close type="button">关闭</button>
+        </section>
+
+        <section class="modal" id="modalTree">
+          <h3>世界树</h3>
+          <p class="sub">每一卷都是地球历史的一条时间线</p>
+          <div id="treeList" class="tree-list"></div>
+          <button class="close" data-close type="button">关闭</button>
+        </section>
+
+        <section class="modal info-modal" id="modalInfo">
+          <div id="infoBody"></div>
+          <button class="close" data-close type="button">收起情报</button>
+        </section>
+
+        <section class="modal modal-confirm" id="modalFog">
+          <h3>驱散时间迷雾</h3>
+          <p id="fogConfirmText" class="sub"></p>
+          <button id="btnFogPay" class="gold-btn" type="button">驱散</button>
+          <button class="close" data-close type="button">再想想</button>
+        </section>
+
+        <section class="modal sheet" id="modalEdit">
+          <div id="editBody"></div>
+          <button class="close" data-close type="button">完成编辑</button>
+        </section>
+      </div>
+
+      <div id="toast"></div>
+    </div>
+  </div>
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>
