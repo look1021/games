@@ -5,6 +5,7 @@ import {
   maxEnergyFor,
   productionFor,
   upgradeCostFor,
+  warehouseExpandCost,
 } from './config.js';
 import {
   ROWS_V1,
@@ -13,6 +14,7 @@ import {
   itemIcon,
   maxLevelOf,
   findRecipe,
+  recipesForKind,
   isMotherKind,
   motherName,
   motherIcon,
@@ -48,10 +50,12 @@ export {
   maxEnergyFor,
   productionFor,
   upgradeCostFor,
+  warehouseExpandCost,
   itemName,
   itemIcon,
   maxLevelOf,
   findRecipe,
+  recipesForKind,
   isMotherKind,
   motherName,
   motherIcon,
@@ -118,6 +122,7 @@ export function createInitialState(now = Date.now()) {
     vol2Backup: null,
     loops: null,
     warehouse: [],
+    warehouseSlots: CONFIG.warehouse.initial,
     world: createWorldState(),
     sky: createSkyState(),
     catalog: defaultCatalog(),
@@ -301,7 +306,15 @@ function normalizeLoops(parsed) {
   return { 1: normalizeLoop(src && src[1]), 2: normalizeLoop(src && src[2]) };
 }
 
-function normalizeWarehouse(parsed) {
+function normalizeWarehouseSlots(parsed) {
+  const { initial, step, max } = CONFIG.warehouse;
+  const raw = intOr(parsed && parsed.warehouseSlots, initial);
+  const clamped = Math.max(initial, Math.min(max, raw));
+  const aligned = initial + Math.round((clamped - initial) / step) * step;
+  return Math.min(max, aligned);
+}
+
+function normalizeWarehouse(parsed, capacity) {
   const out = [];
   let total = 0;
   const src = Array.isArray(parsed && parsed.warehouse) ? parsed.warehouse : [];
@@ -314,7 +327,7 @@ function normalizeWarehouse(parsed) {
     if (level < 1 || level > cap) continue;
     let count = Math.floor(Number(stack.count) || 0);
     if (count < 1) continue;
-    const room = CONFIG.warehouse.capacity - total;
+    const room = capacity - total;
     if (room <= 0) break;
     count = Math.min(count, room);
     const item = { kind: stack.kind, level, count };
@@ -351,6 +364,16 @@ function normalizeState(parsed, nowMs) {
   if (volumeFallback) volume = 1;
 
   const loops = normalizeLoops(parsed);
+  let warehouseSlots = normalizeWarehouseSlots(parsed);
+  const rawWarehouseUsed = Array.isArray(parsed.warehouse)
+    ? parsed.warehouse.reduce((sum, stack) => sum + Math.max(0, intOr(stack && stack.count, 0)), 0)
+    : 0;
+  if (rawWarehouseUsed > warehouseSlots) {
+    const { initial, step, max } = CONFIG.warehouse;
+    const need =
+      initial + Math.ceil((rawWarehouseUsed - initial) / step) * step;
+    warehouseSlots = Math.min(max, Math.max(warehouseSlots, need));
+  }
 
   let lastEnergyAt = Number(parsed.lastEnergyAt);
   if (!Number.isFinite(lastEnergyAt) || lastEnergyAt <= 0) lastEnergyAt = nowMs;
@@ -376,7 +399,8 @@ function normalizeState(parsed, nowMs) {
     vol1Backup,
     vol2Backup,
     loops,
-    warehouse: normalizeWarehouse(parsed),
+    warehouse: normalizeWarehouse(parsed, warehouseSlots),
+    warehouseSlots,
     world: normalizeWorld(parsed),
     sky: normalizeSky(parsed),
     catalog: normalizeCatalog(parsed),
@@ -585,8 +609,37 @@ export class Game {
     return this.state.warehouse.reduce((sum, stack) => sum + (Number(stack.count) || 0), 0);
   }
 
+  warehouseCapacity() {
+    return Math.min(CONFIG.warehouse.max, Math.max(CONFIG.warehouse.initial, this.state.warehouseSlots || CONFIG.warehouse.initial));
+  }
+
+  expandWarehouse() {
+    const slots = this.warehouseCapacity();
+    if (slots >= CONFIG.warehouse.max) {
+      return { ok: false, reason: 'maxed', events: [this.toast('小仓库已达最大容量', 1600)] };
+    }
+    const cost = warehouseExpandCost(slots);
+    if (this.state.gems < cost) {
+      return {
+        ok: false,
+        reason: 'noGems',
+        cost,
+        events: [this.toast(`宝石不足：扩建小仓库需要 ${cost} 宝石`, 1800)],
+      };
+    }
+    this.state.gems -= cost;
+    this.state.warehouseSlots = Math.min(CONFIG.warehouse.max, slots + CONFIG.warehouse.step);
+    this.save();
+    return {
+      ok: true,
+      capacity: this.state.warehouseSlots,
+      cost,
+      events: [this.toast(`小仓库扩建成功：容量提升至 ${this.state.warehouseSlots} 格`, 1800)],
+    };
+  }
+
   addToWarehouse(item) {
-    if (this.warehouseCount() >= CONFIG.warehouse.capacity) return false;
+    if (this.warehouseCount() >= this.warehouseCapacity()) return false;
     const mother = Boolean(item.mother);
     const hit = this.state.warehouse.find(
       (s) => s.kind === item.kind && s.level === item.level && Boolean(s.mother) === mother,
@@ -610,7 +663,18 @@ export class Game {
       name: stack.mother ? motherName(stack.kind, stack.level) : itemName(stack.kind, stack.level),
       icon: stack.mother ? motherIcon(stack.kind, stack.level) : itemIcon(stack.kind, stack.level),
     }));
-    return { capacity: CONFIG.warehouse.capacity, used: this.warehouseCount(), items };
+    const capacity = this.warehouseCapacity();
+    const canExpand = capacity < CONFIG.warehouse.max;
+    return {
+      capacity,
+      used: this.warehouseCount(),
+      max: CONFIG.warehouse.max,
+      canExpand,
+      nextCapacity: canExpand ? Math.min(CONFIG.warehouse.max, capacity + CONFIG.warehouse.step) : null,
+      expandCost: canExpand ? warehouseExpandCost(capacity) : null,
+      gems: this.state.gems,
+      items,
+    };
   }
 
   takeFromWarehouse(index) {
@@ -834,7 +898,7 @@ export class Game {
     for (let i = 0; i < bonus; i += 1) outputs.push({ kind: cell.kind, level: 1 });
 
     const hasEmpty = this.state.cells.some((item) => item === null);
-    if (!hasEmpty && this.warehouseCount() >= CONFIG.warehouse.capacity) {
+    if (!hasEmpty && this.warehouseCount() >= this.warehouseCapacity()) {
       return {
         ok: false,
         reason: 'boardFull',

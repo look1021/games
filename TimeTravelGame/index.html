@@ -47,10 +47,24 @@
       <main id="viewArea">
         <section id="viewMerge" class="view active" aria-label="合成棋盘">
           <div id="board"></div>
+          <div id="partInfo" class="part-info" aria-live="polite">
+            <span class="pi-ico" id="piIcon">✦</span>
+            <span class="pi-text">
+              <span class="pi-top">
+                <b id="piName">部件信息</b>
+                <em id="piLv" hidden></em>
+                <i id="piTag" hidden></i>
+              </span>
+              <span class="pi-desc" id="piDesc">点击棋盘上的部件，查看名称、等级、合成路线与配方</span>
+            </span>
+          </div>
           <div id="warehouse" class="warehouse">
             <div class="wh-head">
-              <b>🧺 小仓库</b>
-              <span id="whCount">0/12</span>
+              <div class="wh-title">
+                <b>🧺 小仓库</b>
+                <span id="whCount">0/4</span>
+              </div>
+              <button id="whExpand" class="wh-expand" type="button">💎8 扩格 +2</button>
             </div>
             <div id="whList" class="wh-list"></div>
           </div>

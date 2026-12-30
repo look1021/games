@@ -34,7 +34,7 @@ export const CONFIG = {
     6: { chance: 1, amount: 8 },
   },
   loop: { size: 12, rewardMin: 2, rewardMax: 4 },
-  warehouse: { capacity: 12 },
+  warehouse: { initial: 4, step: 2, max: 24, costBase: 8, costStep: 4 },
   saveKey: 'lumenv30.save.v1',
   legacySaveKey: 'lumenv22.prototype.v1',
 };
@@ -52,4 +52,10 @@ export function productionFor(level) {
 export function upgradeCostFor(level) {
   const lv = Math.max(1, Math.min(CONFIG.level.max, Math.floor(Number(level) || 1)));
   return CONFIG.level.upgradeCostBase * lv;
+}
+
+export function warehouseExpandCost(slots) {
+  const { initial, step, costBase, costStep } = CONFIG.warehouse;
+  const steps = Math.max(0, Math.ceil((Math.max(initial, Number(slots) || initial) - initial) / step));
+  return costBase + steps * costStep;
 }

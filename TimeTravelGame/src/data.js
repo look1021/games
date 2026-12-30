@@ -151,3 +151,10 @@ export function findRecipe(kindA, kindB, level = 1) {
   if (lv < 1 || lv > maxLevelOf(hit.out)) return null;
   return { out: hit.out, gain: hit.gain, level: lv };
 }
+
+export function recipesForKind(kind) {
+  return RECIPES.filter((r) => r.a === kind || r.b === kind).map((r) => ({
+    out: r.out,
+    partner: r.a === kind ? r.b : r.a,
+  }));
+}

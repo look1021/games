@@ -244,7 +244,7 @@ test('棋盘满时奖励进入小仓库；仓库可堆叠、满仓折算金币�
   assert.equal(game.state.warehouse[0].count, 2);
 
   // 仓库装满
-  while (game.warehouseCount() < CONFIG.warehouse.capacity) {
+  while (game.warehouseCount() < CONFIG.warehouse.initial) {
     game.grantItem({ kind: 'dust', level: 3 });
   }
   const goldBefore = game.state.gold;
@@ -269,8 +269,9 @@ test('棋盘满时奖励进入小仓库；仓库可堆叠、满仓折算金币�
 
   // 仓库视图
   const view = game.warehouseView();
-  assert.equal(view.capacity, CONFIG.warehouse.capacity);
+  assert.equal(view.capacity, CONFIG.warehouse.initial);
   assert.equal(view.used, game.warehouseCount());
+  assert.equal(view.canExpand, true);
 
   // 满载状态下点击母体产出：进入仓库而非报错
   const game2 = newGame();
@@ -283,6 +284,46 @@ test('棋盘满时奖励进入小仓库；仓库可堆叠、满仓折算金币�
   assert.equal(prod.ok, true);
   assert.equal(prod.outputs[0].where, 'warehouse');
   assert.equal(game2.warehouseCount(), 1);
+});
+
+test('小仓库初始 4 格，可用宝石扩建，受最大容量与宝石数量约束', () => {
+  const game = newGame();
+  assert.equal(game.state.warehouseSlots, CONFIG.warehouse.initial);
+  assert.equal(CONFIG.warehouse.initial, 4);
+  const view0 = game.warehouseView();
+  assert.equal(view0.capacity, 4);
+  assert.equal(view0.expandCost, 8);
+
+  // 首次扩建：4 → 6，消耗 8 宝石
+  let res = game.expandWarehouse();
+  assert.equal(res.ok, true);
+  assert.equal(res.capacity, 6);
+  assert.equal(res.cost, 8);
+  assert.equal(game.state.gems, 22);
+
+  // 第二次扩建：6 → 8，消耗 12 宝石
+  res = game.expandWarehouse();
+  assert.equal(res.ok, true);
+  assert.equal(res.capacity, 8);
+  assert.equal(res.cost, 12);
+  assert.equal(game.state.gems, 10);
+
+  // 第三次需要 16 宝石，宝石不足
+  res = game.expandWarehouse();
+  assert.equal(res.ok, false);
+  assert.equal(res.reason, 'noGems');
+  assert.equal(game.state.warehouseSlots, 8);
+
+  // 补足宝石后一直扩到上限
+  game.state.gems = 10000;
+  while (game.warehouseCapacity() < CONFIG.warehouse.max) {
+    res = game.expandWarehouse();
+    assert.equal(res.ok, true);
+  }
+  assert.equal(game.warehouseCapacity(), CONFIG.warehouse.max);
+  res = game.expandWarehouse();
+  assert.equal(res.ok, false);
+  assert.equal(res.reason, 'maxed');
 });
 
 test('旧存档迁移：忽略旧完成任务记录，重建本轮循环，保留资源与棋盘', () => {
@@ -305,6 +346,15 @@ test('旧存档迁移：忽略旧完成任务记录，重建本轮循环，保�
   assert.equal(game.state.loops[1].tasks.length, 12);
   assert.deepEqual(game.state.warehouse, []);
   assert.equal('timeline' in game.state, false);
+
+  // 旧版 12 格仓库存档：按实际物品数自动扩展到对应容量
+  const oldWarehouse = JSON.stringify({
+    gems: 5,
+    warehouse: [{ kind: 'dust', level: 1, count: 6 }],
+  });
+  const migrated = newGame(oldWarehouse);
+  assert.equal(migrated.warehouseCount(), 6);
+  assert.equal(migrated.state.warehouseSlots, 6);
 });
 
 test('存档读取：保存后重新加载，循环轮次、任务与仓库内容保持一致', () => {

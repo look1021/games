@@ -9,6 +9,7 @@ import {
   motherName,
   motherIcon,
   motherMaxLevelOf,
+  recipesForKind,
 } from './engine.js';
 import { BIOMES, FLORA, FAUNA, isCompatible, getCatalogItem } from './world.js';
 
@@ -46,6 +47,7 @@ export function initUI(game) {
   let lastEpochId = null;
   let motherHintShown = false;
   let lastReadyKey = '';
+  let focused = null;
 
   // ---------- stage fit & stars ----------
   function fit() {
@@ -275,31 +277,100 @@ export function initUI(game) {
     if (cell.kind === 'frozen') {
       return {
         cls: 'frozen',
-        html: '<span class="ic">❄</span><span class="nm">冰冻</span>',
+        html: '<span class="ic">❄</span>',
         label: '冰冻格',
       };
     }
     if (cell.mother) {
-      const cls = cell.kind === 'dust' ? 'dust' : cell.kind;
       const icon = motherIcon(cell.kind, cell.level);
       const name = motherName(cell.kind, cell.level);
-      const maxed = cell.level >= motherMaxLevelOf(cell.kind);
       return {
-        cls: `mother m-lv${cell.level} ${cls}`,
-        html: `<span class="ic">${icon}</span><span class="nm">${name}</span><span class="lv">${maxed ? 'MAX' : `Lv.${cell.level}`}</span>`,
+        cls: `mother m-lv${cell.level} ${cell.kind}`,
+        html: `<span class="ic">${icon}</span>`,
         label: `${name} Lv.${cell.level}`,
       };
     }
-    const isDust = cell.kind === 'dust';
-    const cls = isDust ? `g${cell.level}` : `k-${cell.kind}`;
+    const cls = cell.kind === 'dust' ? `g${cell.level}` : `k-${cell.kind}`;
     const icon = itemIcon(cell.kind, cell.level);
     const name = itemName(cell.kind, cell.level);
-    const maxed = cell.level >= maxLevelOf(cell.kind);
     return {
       cls,
-      html: `<span class="ic">${icon}</span><span class="nm">${name}</span><span class="lv">${maxed ? 'MAX' : `Lv.${cell.level}`}</span>`,
+      html: `<span class="ic">${icon}</span>`,
       label: `${name} Lv.${cell.level}`,
     };
+  }
+
+  function partInfoFor(cell) {
+    if (cell.kind === 'frozen') {
+      return {
+        icon: '❄',
+        name: '冰冻格',
+        lv: '',
+        tag: '障碍',
+        desc: '用碎石子 Lv.1 与冰冻格合并即可解冻',
+      };
+    }
+    if (cell.mother) {
+      const max = motherMaxLevelOf(cell.kind);
+      const segs = [`再点产出「${itemName(cell.kind, 1)} Lv.1」`];
+      if (cell.level >= 2) segs.push(`额外产出「${itemName(cell.kind, cell.level)} Lv.${cell.level}」`);
+      if (cell.level < max) segs.push(`同级同类母体可合并升级为「${motherName(cell.kind, cell.level + 1)}」`);
+      else segs.push('已达母体最高级');
+      return {
+        icon: motherIcon(cell.kind, cell.level),
+        name: motherName(cell.kind, cell.level),
+        lv: `Lv.${cell.level}/${max}`,
+        tag: '母体',
+        desc: segs.join(' · '),
+      };
+    }
+    const max = maxLevelOf(cell.kind);
+    const segs = [`${itemName(cell.kind, 1)}链 ${cell.level}/${max} 级`];
+    if (cell.level < max) segs.push(`可合成「${itemName(cell.kind, cell.level + 1)}」`);
+    else segs.push('已达最高级');
+    for (const r of recipesForKind(cell.kind)) {
+      if (cell.level <= maxLevelOf(r.out)) {
+        segs.push(`与同级${itemName(r.partner, cell.level)}合成「${itemName(r.out, cell.level)}」`);
+      }
+    }
+    return {
+      icon: itemIcon(cell.kind, cell.level),
+      name: itemName(cell.kind, cell.level),
+      lv: `Lv.${cell.level}/${max}`,
+      tag: cell.level >= max ? '满级' : '部件',
+      desc: segs.join(' · '),
+    };
+  }
+
+  function renderPartInfo() {
+    const ico = $('piIcon');
+    const name = $('piName');
+    const lv = $('piLv');
+    const tag = $('piTag');
+    const desc = $('piDesc');
+    if (!ico || !name || !desc) return;
+    const pos = focused || game.selected;
+    const cell = pos ? game.state.cells[cellIndex(pos.r, pos.c)] : null;
+    if (!cell) {
+      ico.textContent = '✦';
+      name.textContent = '部件信息';
+      if (lv) lv.hidden = true;
+      if (tag) tag.hidden = true;
+      desc.textContent = '点击棋盘上的部件，查看名称、等级、合成路线与配方';
+      return;
+    }
+    const data = partInfoFor(cell);
+    ico.textContent = data.icon;
+    name.textContent = data.name;
+    if (lv) {
+      lv.textContent = data.lv;
+      lv.hidden = !data.lv;
+    }
+    if (tag) {
+      tag.textContent = data.tag;
+      tag.hidden = !data.tag;
+    }
+    desc.textContent = data.desc;
   }
 
   function renderBoard() {
@@ -686,8 +757,18 @@ export function initUI(game) {
     const view = game.warehouseView();
     const host = $('whList');
     const count = $('whCount');
+    const expand = $('whExpand');
     if (!host) return;
     count.textContent = `${view.used}/${view.capacity}`;
+    if (expand) {
+      if (view.canExpand) {
+        expand.disabled = false;
+        expand.textContent = `💎${view.expandCost} 扩格 +${CONFIG.warehouse.step}`;
+      } else {
+        expand.disabled = true;
+        expand.textContent = '已满格';
+      }
+    }
     if (!view.items.length) {
       host.innerHTML = '<span class="wh-empty">空 · 棋盘满时闭环奖励会存入这里</span>';
       return;
@@ -706,6 +787,7 @@ export function initUI(game) {
     renderVolume();
     renderPanel();
     renderBoard();
+    renderPartInfo();
     renderWarehouse();
     renderEarth();
     renderSky();
@@ -720,7 +802,12 @@ export function initUI(game) {
     const r = Number(btn.dataset.r);
     const c = Number(btn.dataset.c);
     const res = game.clickCell(r, c);
-    if (res && res.target) lastPop = { r: res.target.r, c: res.target.c };
+    if (res && res.target) {
+      lastPop = { r: res.target.r, c: res.target.c };
+      focused = { r: res.target.r, c: res.target.c };
+    } else if (game.state.cells[cellIndex(r, c)]) {
+      focused = { r, c };
+    }
     processEvents(res.events || []);
     if (res && res.kind === 'selectMother' && !motherHintShown) {
       motherHintShown = true;
@@ -746,7 +833,19 @@ export function initUI(game) {
       const chip = e.target.closest('[data-wh]');
       if (!chip) return;
       const res = game.takeFromWarehouse(Number(chip.dataset.wh));
-      if (res && res.target) lastPop = { r: res.target.r, c: res.target.c };
+      if (res && res.target) {
+        lastPop = { r: res.target.r, c: res.target.c };
+        focused = { r: res.target.r, c: res.target.c };
+      }
+      processEvents((res && res.events) || []);
+      renderAll();
+    });
+  }
+
+  const whExpand = $('whExpand');
+  if (whExpand) {
+    whExpand.addEventListener('click', () => {
+      const res = game.expandWarehouse();
       processEvents((res && res.events) || []);
       renderAll();
     });
