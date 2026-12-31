@@ -134,6 +134,9 @@ export function createInitialState(now = Date.now()) {
     loops: null,
     warehouse: [],
     warehouseSlots: CONFIG.warehouse.initial,
+    rage: 0,
+    rageFills: 0,
+    meteor: { date: dayKey(now), progress: 0, claimed: [] },
     world: createWorldState(),
     sky: createSkyState(),
     catalog: defaultCatalog(),
@@ -190,6 +193,27 @@ function intOr(value, fallback) {
   const n = Number(value);
   if (!Number.isFinite(n)) return fallback;
   return Math.floor(n);
+}
+
+// 以北京时间（UTC+8）划分自然日
+function dayKey(ms) {
+  const n = Number(ms);
+  const safe = Number.isFinite(n) ? n : Date.now();
+  return new Date(safe + 8 * 3600 * 1000).toISOString().slice(0, 10);
+}
+
+function normalizeMeteor(parsed, nowMs) {
+  const today = dayKey(nowMs);
+  const src = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : null;
+  if (!src || src.date !== today) {
+    return { date: today, progress: 0, claimed: [] };
+  }
+  const allowed = new Set(CONFIG.meteor.milestones.map((ms) => ms.at));
+  const claimed = Array.isArray(src.claimed)
+    ? [...new Set(src.claimed.map((v) => intOr(v, 0)).filter((v) => allowed.has(v)))]
+    : [];
+  const progress = Math.max(0, Math.min(CONFIG.meteor.max, intOr(src.progress, 0)));
+  return { date: today, progress, claimed };
 }
 
 function mergeUnlocked(defaults, source, list) {
@@ -439,6 +463,9 @@ function normalizeState(parsed, nowMs) {
     loops,
     warehouse: normalizeWarehouse(parsed, warehouseSlots),
     warehouseSlots,
+    rage: Math.max(0, Math.min(CONFIG.rage.max, intOr(parsed.rage, 0))),
+    rageFills: Math.max(0, intOr(parsed.rageFills, 0)),
+    meteor: normalizeMeteor(parsed.meteor, nowMs),
     world: normalizeWorld(parsed),
     sky: normalizeSky(parsed),
     catalog: normalizeCatalog(parsed),
@@ -1252,6 +1279,195 @@ export class Game {
     return Math.max(1, Math.min(maxLevelOf(kind), mult));
   }
 
+  // ---------- 暴击怒气 ----------
+  rageTierIndex(fills = this.state.rageFills) {
+    const cycle = CONFIG.rage.cycle;
+    const pos = ((Math.max(0, intOr(fills, 0)) % cycle) + 1);
+    const tiers = CONFIG.rage.tiers;
+    for (let i = 0; i < tiers.length; i += 1) {
+      if (pos >= tiers[i].from && pos <= tiers[i].to) return i;
+    }
+    return 0;
+  }
+
+  rageView() {
+    const max = CONFIG.rage.max;
+    const rage = Math.max(0, Math.min(max, intOr(this.state.rage, 0)));
+    const fills = Math.max(0, intOr(this.state.rageFills, 0));
+    const cycle = CONFIG.rage.cycle;
+    const pos = (fills % cycle) + 1;
+    const tierIdx = this.rageTierIndex(fills);
+    const tier = CONFIG.rage.tiers[tierIdx];
+    return {
+      rage,
+      max,
+      percent: rage / max,
+      full: rage >= max,
+      fills,
+      cycle,
+      pos,
+      tier: tierIdx,
+      name: tier.name,
+      levels: tier.levels,
+      weights: tier.weights,
+      minLevel: tier.levels[0],
+      maxLevel: tier.levels[tier.levels.length - 1],
+    };
+  }
+
+  rollRageLevel() {
+    const tierIdx = this.rageTierIndex();
+    const tier = CONFIG.rage.tiers[tierIdx];
+    const total = tier.weights.reduce((sum, w) => sum + w, 0);
+    let roll = this.random() * total;
+    let level = tier.levels[tier.levels.length - 1];
+    for (let i = 0; i < tier.levels.length; i += 1) {
+      if (roll < tier.weights[i]) {
+        level = tier.levels[i];
+        break;
+      }
+      roll -= tier.weights[i];
+    }
+    return { tierIdx, tier, level };
+  }
+
+  // ---------- 流星 / 外太空资源 ----------
+  syncMeteorDay() {
+    const today = dayKey(this.now());
+    if (!this.state.meteor || this.state.meteor.date !== today) {
+      this.state.meteor = { date: today, progress: 0, claimed: [] };
+    }
+    const m = this.state.meteor;
+    if (!Array.isArray(m.claimed)) m.claimed = [];
+    m.progress = Math.max(0, Math.min(CONFIG.meteor.max, intOr(m.progress, 0)));
+    return m;
+  }
+
+  meteorCandidates(remaining) {
+    const priorityMap = new Map();
+    const loop = this.ensureLoop();
+    const minLv = CONFIG.meteor.minLevel;
+    for (const task of (loop && loop.tasks) || []) {
+      for (const it of (task && task.items) || []) {
+        if (!it || !ITEM_KINDS.has(it.kind)) continue;
+        const cap = maxLevelOf(it.kind);
+        if (cap < minLv) continue;
+        const lv = Math.max(minLv, Math.min(cap, intOr(it.level, minLv)));
+        if (lv > remaining) continue;
+        priorityMap.set(`${it.kind}:${lv}`, { kind: it.kind, level: lv });
+      }
+    }
+    const generic = [];
+    for (const kind of ITEM_KINDS) {
+      const cap = maxLevelOf(kind);
+      for (let lv = minLv; lv <= cap && lv <= remaining; lv += 1) {
+        generic.push({ kind, level: lv });
+      }
+    }
+    return { priority: [...priorityMap.values()], generic };
+  }
+
+  generateMeteorParts(budget) {
+    const minLv = CONFIG.meteor.minLevel;
+    const total = Math.max(minLv, Math.floor(Number(budget) || 0));
+    const out = [];
+    let remaining = total;
+    let guard = 0;
+    while (remaining >= minLv && guard < 400) {
+      guard += 1;
+      const { priority, generic } = this.meteorCandidates(remaining);
+      if (!priority.length && !generic.length) break;
+      let pool = generic;
+      if (priority.length && (!generic.length || this.random() < CONFIG.meteor.priorityChance)) {
+        pool = priority;
+      }
+      const idx = Math.min(pool.length - 1, Math.floor(this.random() * pool.length));
+      const pick = pool[Math.max(0, idx)];
+      out.push({ kind: pick.kind, level: pick.level });
+      remaining -= pick.level;
+    }
+    return out;
+  }
+
+  sendMeteor(milestone, events = []) {
+    const { min, max, at } = milestone;
+    const budget = min + Math.floor(this.random() * (max - min + 1));
+    const parts = this.generateMeteorParts(budget);
+    const grouped = new Map();
+    const stats = { board: 0, warehouse: 0, gold: 0, total: 0, budget };
+    for (const part of parts) {
+      const placed = this.grantItem(part);
+      if (placed.where === 'board') stats.board += 1;
+      else if (placed.where === 'warehouse') stats.warehouse += 1;
+      else if (placed.where === 'gold') stats.gold += placed.gold;
+      stats.total += 1;
+      const key = `${part.kind}:${part.level}`;
+      const hit = grouped.get(key);
+      if (hit) hit.count += 1;
+      else {
+        grouped.set(key, {
+          kind: part.kind,
+          level: part.level,
+          count: 1,
+          name: itemName(part.kind, part.level),
+          icon: itemIcon(part.kind, part.level),
+        });
+      }
+    }
+    const items = [...grouped.values()];
+    const shown = items.slice(0, 6).map((it) => `${it.icon}${it.name} Lv.${it.level}×${it.count}`).join('、');
+    const more = items.length > 6 ? ` 等共${stats.total}件` : '';
+    const note = stats.gold > 0 ? `（满仓部分折算 +${stats.gold} 金币）` : '';
+    if (shown) {
+      events.push(this.toast(`☄️ 流星降临（外太空资源 ${at}）：带来 ${shown}${more}${note}`, 3200));
+    } else {
+      events.push(this.toast(`☄️ 流星降临（外太空资源 ${at}）`, 2200));
+    }
+    return { threshold: at, budget, parts, items, stats, events };
+  }
+
+  addDailyEnergy(amount, events = []) {
+    const delta = Math.max(0, Math.floor(Number(amount) || 0));
+    const m = this.syncMeteorDay();
+    const prev = m.progress;
+    const next = Math.min(CONFIG.meteor.max, prev + delta);
+    const triggered = [];
+    if (next === prev) return { progress: prev, gained: 0, triggered };
+    m.progress = next;
+    for (const ms of CONFIG.meteor.milestones) {
+      if (!m.claimed.includes(ms.at) && prev < ms.at && next >= ms.at) {
+        m.claimed.push(ms.at);
+        triggered.push(this.sendMeteor(ms, events));
+      }
+    }
+    return { progress: next, gained: next - prev, triggered };
+  }
+
+  meteorView() {
+    const m = this.syncMeteorDay();
+    const max = CONFIG.meteor.max;
+    const progress = Math.max(0, Math.min(max, intOr(m.progress, 0)));
+    const milestones = CONFIG.meteor.milestones.map((ms) => ({
+      at: ms.at,
+      min: ms.min,
+      max: ms.max,
+      percent: ms.at / max,
+      claimed: m.claimed.includes(ms.at),
+      reached: progress >= ms.at,
+    }));
+    const next = milestones.find((x) => !x.claimed) || null;
+    return {
+      date: m.date,
+      progress,
+      max,
+      percent: progress / max,
+      milestones,
+      next,
+      full: progress >= max,
+      allClaimed: milestones.every((x) => x.claimed),
+    };
+  }
+
   tapMother(r, c) {
     if (!isValidCell(r, c)) return { ok: false, reason: 'invalid', events: [] };
     const cell = this.state.cells[cellIndex(r, c)];
@@ -1272,8 +1488,8 @@ export class Game {
 
     // 倍数 = 产出子件的等级，每次点击只产出 1 个子件
     const chainMax = maxLevelOf(cell.kind);
-    const outLevel = Math.max(1, Math.min(chainMax, mult));
-    const outputs = [{ kind: cell.kind, level: outLevel }];
+    const baseLevel = Math.max(1, Math.min(chainMax, mult));
+    let outLevel = baseLevel;
 
     const hasEmpty = this.state.cells.some((item) => item === null);
     if (!hasEmpty && this.warehouseCount() >= this.warehouseCapacity()) {
@@ -1284,14 +1500,41 @@ export class Game {
       };
     }
 
-    this.state.energy -= mult;
-    const placements = [];
     const events = [];
-    if (outLevel < mult) {
+    if (baseLevel < mult) {
       events.push(
-        this.toast(`「${itemName(cell.kind, 1)}」链最高 Lv.${chainMax}，本次按 Lv.${outLevel} 产出`, 2000),
+        this.toast(`「${itemName(cell.kind, 1)}」链最高 Lv.${chainMax}，本次按 Lv.${baseLevel} 产出`, 2000),
       );
     }
+
+    // 怒气满 100：本次产出触发暴击；否则按产出等级累加怒气
+    let crit = false;
+    let critRolled = null;
+    let critTierIdx = null;
+    let critCapped = false;
+    if (this.state.rage >= CONFIG.rage.max) {
+      const roll = this.rollRageLevel();
+      crit = true;
+      critRolled = roll.level;
+      critTierIdx = roll.tierIdx;
+      const capped = Math.min(chainMax, roll.level);
+      critCapped = roll.level > chainMax;
+      outLevel = Math.max(outLevel, capped);
+      this.state.rage = 0;
+      this.state.rageFills += 1;
+      const capNote = critCapped
+        ? `（原始 Lv.${critRolled} 超出链最高 Lv.${chainMax}，按 Lv.${outLevel} 产出）`
+        : '';
+      events.push(
+        this.toast(`✦ 暴击！${roll.tier.name}：产出「${itemName(cell.kind, outLevel)}」Lv.${outLevel}${capNote}`, 2400),
+      );
+    } else {
+      this.state.rage = Math.min(CONFIG.rage.max, this.state.rage + outLevel);
+    }
+
+    this.state.energy -= mult;
+    const placements = [];
+    const outputs = [{ kind: cell.kind, level: outLevel }];
     for (const out of outputs) {
       const placed = this.grantItem(out);
       placements.push({ ...out, ...placed });
@@ -1299,6 +1542,8 @@ export class Game {
         events.push(this.toast(`小仓库已满，「${itemName(out.kind, out.level)}」折算 +${placed.gold} 金币`, 1800));
       }
     }
+    // 当日消耗的能量累积为外太空资源进度，达到 500/750/1000 降临一次流星
+    const meteor = this.addDailyEnergy(mult, events);
     // 能量消耗后若不满足 x8 条件（能量 <=150），自动回落到当前可用最高倍数
     const afterMult = this.currentMultiplier();
     if (afterMult !== mult) {
@@ -1316,6 +1561,13 @@ export class Game {
       cost: mult,
       multiplier: mult,
       outputs: placements,
+      crit,
+      critRolled,
+      critTier: critTierIdx,
+      critCapped,
+      rage: this.state.rage,
+      rageFills: this.state.rageFills,
+      meteor,
       events,
     };
   }

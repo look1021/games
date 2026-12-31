@@ -41,6 +41,25 @@ export const CONFIG = {
     highEnergy: 150,
   },
   warehouse: { initial: 5, step: 1, max: 15, costBase: 8, costStep: 4 },
+  rage: {
+    max: 100,
+    cycle: 7,
+    tiers: [
+      { from: 1, to: 3, name: '普通暴击', levels: [5, 6, 7], weights: [60, 30, 10] },
+      { from: 4, to: 6, name: '强化暴击', levels: [6, 7, 8], weights: [65, 20, 15] },
+      { from: 7, to: 7, name: '终极暴击', levels: [7, 8, 9], weights: [60, 20, 20] },
+    ],
+  },
+  meteor: {
+    max: 1000,
+    minLevel: 3,
+    priorityChance: 0.7,
+    milestones: [
+      { at: 500, min: 50, max: 70 },
+      { at: 750, min: 70, max: 90 },
+      { at: 1000, min: 100, max: 120 },
+    ],
+  },
   saveKey: 'lumenv30.save.v1',
   legacySaveKey: 'lumenv22.prototype.v1',
 };

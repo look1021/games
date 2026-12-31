@@ -1163,7 +1163,8 @@ button {
 #viewMerge.active {
   align-items: center;
   justify-content: flex-start;
-  gap: 7px;
+  gap: 3px;
+  --merge-w: calc(var(--cell) * 7 + var(--gap) * 6);
 }
 
 /* ---------- Part info ---------- */
@@ -1172,7 +1173,7 @@ button {
   z-index: 2;
   width: calc(var(--cell) * 7 + var(--gap) * 6);
   flex: 0 0 auto;
-  height: 50px;
+  height: 46px;
   padding: 4px 10px;
   border-radius: 14px;
   border: 1px solid var(--line);
@@ -1186,13 +1187,13 @@ button {
 
 .pi-ico {
   flex: 0 0 auto;
-  width: 38px;
-  height: 38px;
-  border-radius: 11px;
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 22px;
+  font-size: 20px;
   line-height: 1;
   background: rgba(111, 157, 255, 0.14);
   border: 1px solid rgba(122, 154, 255, 0.34);
@@ -1264,8 +1265,8 @@ button {
   z-index: 2;
   width: calc(var(--cell) * 7 + var(--gap) * 6);
   flex: 0 0 auto;
-  height: 52px;
-  padding: 4px 8px;
+  height: 45px;
+  padding: 3px 8px;
   border-radius: 14px;
   border: 1px solid var(--line);
   background: linear-gradient(180deg, rgba(24, 38, 90, 0.86), rgba(13, 21, 54, 0.86));
@@ -2059,3 +2060,125 @@ p.hint {
 .info-fig figcaption b { font-size: 15px; font-weight: 800; color: #fff; }
 .info-fig figcaption span { font-size: 13px; line-height: 1.6; color: #b8c9ee; }
 
+
+/* ---------- 合成底部进度条：暴击怒气 / 外太空资源 ---------- */
+.merge-bars {
+  width: var(--merge-w);
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.gauge {
+  position: relative;
+  height: 16px;
+  width: 100%;
+  flex: 0 0 auto;
+}
+
+.gauge-track {
+  position: relative;
+  height: 100%;
+  border-radius: 99px;
+  overflow: hidden;
+  border: 1px solid rgba(122, 154, 255, 0.28);
+  background: rgba(9, 15, 40, 0.82);
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.45);
+}
+
+.gauge-fill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 0;
+  z-index: 1;
+  background-repeat: no-repeat;
+  background-size: var(--merge-w) 100%;
+  transition: width 0.25s ease;
+}
+
+/* 怒气：三种循环配色，随怒气值沿条渐变变色 */
+#rageBar[data-tier="1"] .gauge-track {
+  border-color: rgba(118, 235, 145, 0.34);
+  background: rgba(11, 48, 31, 0.78);
+}
+#rageBar[data-tier="1"] #rageFill {
+  background-image: linear-gradient(90deg, hsl(152, 68%, 34%), hsl(88, 82%, 56%));
+}
+#rageBar[data-tier="2"] .gauge-track {
+  border-color: rgba(126, 198, 255, 0.38);
+  background: rgba(13, 38, 72, 0.78);
+}
+#rageBar[data-tier="2"] #rageFill {
+  background-image: linear-gradient(90deg, hsl(205, 78%, 42%), hsl(258, 84%, 64%));
+}
+#rageBar[data-tier="3"] .gauge-track {
+  border-color: rgba(220, 150, 255, 0.42);
+  background: rgba(45, 18, 68, 0.8);
+}
+#rageBar[data-tier="3"] #rageFill {
+  background-image: linear-gradient(90deg, hsl(286, 72%, 44%), hsl(338, 86%, 62%));
+}
+
+/* 外太空资源：500/750/1000 三档各一颜色 */
+#meteorFill {
+  background-image: linear-gradient(
+    90deg,
+    #2f8fff 0%,
+    #56dcff 49.9%,
+    #5b8cff 50%,
+    #b08cff 74.9%,
+    #ffb347 75%,
+    #ffe680 100%
+  );
+}
+
+.gauge-tick {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 3px;
+  z-index: 2;
+  opacity: 0.72;
+}
+.gauge-tick.t500 {
+  left: calc(50% - 1.5px);
+  background: #67e8ff;
+  box-shadow: 0 0 5px rgba(103, 232, 255, 0.85);
+}
+.gauge-tick.t750 {
+  left: calc(75% - 1.5px);
+  background: #c59cff;
+  box-shadow: 0 0 5px rgba(197, 156, 255, 0.85);
+}
+.gauge-tick.t1000 {
+  left: calc(100% - 3px);
+  background: #ffe680;
+  box-shadow: 0 0 5px rgba(255, 230, 128, 0.85);
+}
+.gauge-tick.reached {
+  opacity: 1;
+}
+
+.gauge-text {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 8px;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.2px;
+  color: #ffffff;
+  white-space: nowrap;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.72);
+  pointer-events: none;
+}
+
+.gauge.full .gauge-track {
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.45), 0 0 9px rgba(255, 255, 255, 0.28);
+}

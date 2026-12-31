@@ -70,6 +70,23 @@
             </div>
             <div id="whList" class="wh-list"></div>
           </div>
+          <div id="mergeBars" class="merge-bars">
+            <div id="rageBar" class="gauge rage-gauge" data-tier="1" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" title="每产出一个子部件，按产出等级增加怒气（1级+1、2级+2…）。怒气满100后，下一次产出必定暴击。每7次为一个大循环：第1~3次绿色（5~7级），第4~6次蓝色（6~8级），第7次紫色（7~9级）；超出母体链最高等级时按最高等级产出">
+              <div class="gauge-track">
+                <i id="rageFill" class="gauge-fill"></i>
+                <span id="rageText" class="gauge-text">怒气 0/100</span>
+              </div>
+            </div>
+            <div id="meteorBar" class="gauge meteor-gauge" role="progressbar" aria-valuemin="0" aria-valuemax="1000" aria-valuenow="0" title="当天消耗的能量累积为外太空资源进度（0~1000）。达到 500/750/1000 各降临一次流星，携带至少3级子部件并优先当前订单任务所需部件；三档分别约50~70、70~90、100~120能量">
+              <div class="gauge-track">
+                <i id="meteorFill" class="gauge-fill"></i>
+                <i class="gauge-tick t500" aria-hidden="true"></i>
+                <i class="gauge-tick t750" aria-hidden="true"></i>
+                <i class="gauge-tick t1000" aria-hidden="true"></i>
+                <span id="meteorText" class="gauge-text">外太空资源 0/1000</span>
+              </div>
+            </div>
+          </div>
         </section>
 
         <section id="viewEarth" class="view" aria-label="地球生态">

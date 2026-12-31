@@ -879,3 +879,231 @@ test('任务提示：配方合并高亮两个子件；倍数与所需等级不�
 function buildFullCleanCells() {
   return new Array(COLS * ROWS).fill(null);
 }
+
+test('暴击怒气：按产出等级累加怒气，满100后下次产出触发暴击并清零', () => {
+  const game = newGame();
+  game.state.cells = buildFullCleanCells();
+  game.state.cells[cellIndex(4, 3)] = { kind: 'dust', level: 1, mother: true };
+  game.selected = { r: 4, c: 3 };
+
+  assert.equal(game.rageView().rage, 0);
+  let res = game.tapMother(4, 3);
+  assert.equal(res.ok, true);
+  assert.equal(res.crit, false);
+  assert.equal(res.outputs[0].level, 1);
+  assert.equal(game.state.rage, 1, '产出 Lv1 子件 +1 怒气');
+
+  game.cycleMultiplier(); // x2
+  res = game.tapMother(4, 3);
+  assert.equal(res.outputs[0].level, 2);
+  assert.equal(game.state.rage, 3, '再产出 Lv2 子件 +2 怒气');
+
+  game.cycleMultiplier(); // x1，再产一次 → 4
+  res = game.tapMother(4, 3);
+  assert.equal(game.state.rage, 4);
+  assert.equal(res.crit, false);
+
+  // 怒气 100：下一次产出必定暴击，消耗全部怒气并累加一次大循环计数
+  game.state.rage = CONFIG.rage.max;
+  game.state.rageFills = 0;
+  res = game.tapMother(4, 3);
+  assert.equal(res.ok, true);
+  assert.equal(res.crit, true);
+  assert.equal(res.critRolled, 5);
+  assert.equal(res.critTier, 0);
+  assert.equal(res.output ?? res.outputs[0].level, 5);
+  assert.equal(res.outputs[0].level, Math.min(maxLevelOf('dust'), res.critRolled));
+  assert.equal(game.state.rage, 0, '暴击后怒气清零');
+  assert.equal(game.state.rageFills, 1);
+  assert.ok(res.events.some((e) => e.type === 'toast' && e.text.includes('暴击')));
+});
+
+test('暴击循环：每7次一大循环，1-3次/4-6次/第7次分三档概率，超出链最高等级封顶', () => {
+  // 档位划分与概率表
+  const g = newGame();
+  g.state.rageFills = 0;
+  let v = g.rageView();
+  assert.equal(v.pos, 1);
+  assert.equal(v.tier, 0);
+  assert.deepEqual(v.levels, [5, 6, 7]);
+  assert.deepEqual(v.weights, [60, 30, 10]);
+
+  g.state.rageFills = 3;
+  v = g.rageView();
+  assert.equal(v.pos, 4);
+  assert.equal(v.tier, 1);
+  assert.deepEqual(v.levels, [6, 7, 8]);
+  assert.deepEqual(v.weights, [65, 20, 15]);
+
+  g.state.rageFills = 6;
+  v = g.rageView();
+  assert.equal(v.pos, 7);
+  assert.equal(v.tier, 2);
+  assert.deepEqual(v.levels, [7, 8, 9]);
+  assert.deepEqual(v.weights, [60, 20, 20]);
+
+  g.state.rageFills = 7;
+  v = g.rageView();
+  assert.equal(v.pos, 1, '第8次回到下一大循环第1次');
+  assert.equal(v.tier, 0);
+
+  // 概率抽样边界（random 为 [0,1) 的确定性取值）
+  g.state.rageFills = 0;
+  assert.equal(newGameFrom(g, 0).rollRageLevel().level, 5);
+  assert.equal(newGameFrom(g, 0.59).rollRageLevel().level, 5);
+  assert.equal(newGameFrom(g, 0.6).rollRageLevel().level, 6);
+  assert.equal(newGameFrom(g, 0.89).rollRageLevel().level, 6);
+  assert.equal(newGameFrom(g, 0.9).rollRageLevel().level, 7);
+  g.state.rageFills = 3;
+  assert.equal(newGameFrom(g, 0).rollRageLevel().level, 6);
+  assert.equal(newGameFrom(g, 0.65).rollRageLevel().level, 7);
+  assert.equal(newGameFrom(g, 0.85).rollRageLevel().level, 8);
+  g.state.rageFills = 6;
+  assert.equal(newGameFrom(g, 0).rollRageLevel().level, 7);
+  assert.equal(newGameFrom(g, 0.6).rollRageLevel().level, 8);
+  assert.equal(newGameFrom(g, 0.8).rollRageLevel().level, 9);
+
+  // 碎石子链最高 Lv6：奖励档位掷出 7/8/9 时封顶为 6
+  const t3 = newGame();
+  t3.state.cells = buildFullCleanCells();
+  t3.state.cells[cellIndex(4, 3)] = { kind: 'dust', level: 1, mother: true };
+  t3.selected = { r: 4, c: 3 };
+  t3.state.rage = 100;
+  t3.state.rageFills = 6;
+  const r3 = t3.tapMother(4, 3);
+  assert.equal(r3.crit, true);
+  assert.equal(r3.critTier, 2);
+  assert.equal(r3.critRolled, 7);
+  assert.equal(r3.critCapped, true);
+  assert.equal(r3.outputs[0].level, 6, '超出链最高等级时按最高等级产出');
+  assert.equal(t3.state.rageFills, 7);
+
+  // 第二卷细胞链最高 Lv4：普通暴击掷出 Lv5 也封顶为 4，且不额外产生 Lv5
+  const cellGame = newGame();
+  cellGame.state.cells = buildFullCleanCells();
+  cellGame.state.cells[cellIndex(4, 3)] = { kind: 'cell', level: 1, mother: true };
+  cellGame.selected = { r: 4, c: 3 };
+  cellGame.state.rage = 100;
+  cellGame.state.rageFills = 0;
+  const rc = cellGame.tapMother(4, 3);
+  assert.equal(rc.crit, true);
+  assert.equal(rc.critRolled, 5);
+  assert.equal(rc.critCapped, true);
+  assert.equal(rc.outputs[0].level, maxLevelOf('cell'));
+  assert.equal(maxLevelOf('cell'), 4);
+});
+
+function newGameFrom(game, randomValue) {
+  const clone = Object.create(Game.prototype);
+  clone.state = game.state;
+  clone.random = () => randomValue;
+  return clone;
+}
+
+test('流星：当日消耗能量累积0-1000，500/750/1000各触发一次并携带至少3级部件、优先订单部件', () => {
+  let now = 1_700_000_000_000;
+  const storage = createMemoryStorageAdapter(null);
+  const game = new Game({ storage, now: () => now, random: () => 0 });
+  game.state.cells = buildFullCleanCells();
+  game.state.cells[cellIndex(4, 3)] = { kind: 'dust', level: 1, mother: true };
+  game.selected = { r: 4, c: 3 };
+
+  // 当前订单只需神经纤维 Lv4 → 流星优先携带该部件（minLevel=3 不降级）
+  game.ensureLoop().tasks = [
+    { id: 'meteor-task', text: '流星优先测试', gold: 10, items: [{ kind: 'nerve', level: 4, count: 1 }] },
+  ];
+
+  const events = [];
+  let r = game.addDailyEnergy(499, events);
+  assert.equal(game.state.meteor.progress, 499);
+  assert.equal(r.triggered.length, 0);
+
+  // 再消耗 1 点能量（母体 x1 产出）正好满 500 → 第一次流星
+  game.state.energy = 100;
+  const prod = game.tapMother(4, 3);
+  assert.equal(prod.ok, true);
+  assert.equal(game.state.meteor.progress, 500);
+  assert.equal(prod.meteor.triggered.length, 1);
+  const first = prod.meteor.triggered[0];
+  assert.equal(first.threshold, 500);
+  assert.ok(first.budget >= 50 && first.budget <= 70, '500档预算 50~70');
+  assert.ok(first.parts.length >= 1);
+  assert.ok(first.parts.every((p) => p.level >= CONFIG.meteor.minLevel), '至少3级起步');
+  assert.ok(first.parts.every((p) => p.kind === 'nerve' && p.level === 4), '优先当前订单任务部件');
+  const sum500 = first.parts.reduce((s, p) => s + p.level, 0);
+  assert.ok(sum500 <= first.budget && sum500 > first.budget - CONFIG.meteor.minLevel);
+  assert.ok(events.concat(prod.events).some((e) => e.type === 'toast' && e.text.includes('外太空资源 500')));
+
+  // 750 档：预算 70~90，仍优先订单部件
+  r = game.addDailyEnergy(250, events);
+  assert.equal(game.state.meteor.progress, 750);
+  assert.equal(r.triggered.length, 1);
+  const second = r.triggered[0];
+  assert.equal(second.threshold, 750);
+  assert.ok(second.budget >= 70 && second.budget <= 90);
+  assert.ok(second.parts.every((p) => p.level >= 3));
+  assert.ok(second.parts.every((p) => p.kind === 'nerve'));
+
+  // 1000 档：预算 100~120，达到上限后不再累积/触发
+  r = game.addDailyEnergy(250, events);
+  assert.equal(game.state.meteor.progress, 1000);
+  assert.equal(r.triggered.length, 1);
+  const third = r.triggered[0];
+  assert.equal(third.threshold, 1000);
+  assert.ok(third.budget >= 100 && third.budget <= 120);
+  assert.ok(third.parts.every((p) => p.level >= 3));
+
+  const overflow = game.addDailyEnergy(80, events);
+  assert.equal(overflow.gained, 0);
+  assert.equal(overflow.triggered.length, 0);
+  assert.equal(game.state.meteor.progress, 1000);
+  assert.equal(game.state.meteor.claimed.length, 3);
+
+  // 次日重置：进度归零、三档可再次触发；怒气与仓库等其它数据不受影响
+  now += 24 * 3600 * 1000;
+  const resetView = game.meteorView();
+  assert.equal(resetView.progress, 0);
+  assert.equal(resetView.claimedCount ?? game.state.meteor.claimed.length, 0);
+  assert.equal(resetView.milestones.some((m) => m.claimed), false);
+  const nextDay = game.addDailyEnergy(500, events);
+  assert.equal(nextDay.triggered.length, 1);
+  assert.equal(nextDay.triggered[0].threshold, 500);
+});
+
+test('流星：非优先时所有子部件都有可能，等级均不低于3；存档保留怒气/资源并在跨日读取时重置', () => {
+  let now = 1_700_000_000_000;
+  const storage = createMemoryStorageAdapter(null);
+  const game = new Game({ storage, now: () => now, random: () => 0.999 });
+  game.state.cells = buildFullCleanCells();
+  // 用满预算档验证通用池：不锁定单一订单部件
+  game.ensureLoop().tasks = [];
+  const reward = game.sendMeteor({ at: 1000, min: 100, max: 120 }, []);
+  assert.ok(reward.budget >= 100 && reward.budget <= 120);
+  assert.equal(reward.budget, 120);
+  assert.ok(reward.parts.length > 0);
+  assert.ok(reward.parts.every((p) => p.level >= 3));
+  const kinds = new Set(reward.parts.map((p) => p.kind));
+  assert.ok(kinds.size >= 1);
+  assert.ok(reward.items.every((it) => it.count >= 1));
+  const sum = reward.parts.reduce((s, p) => s + p.level, 0);
+  assert.ok(sum <= reward.budget && sum > reward.budget - 3);
+
+  // 存档持久化：怒气、循环计数、当日资源进度与已领取档位
+  game.state.rage = 37;
+  game.state.rageFills = 3;
+  game.state.meteor = { date: '2023-11-15', progress: 640, claimed: [500] };
+  game.save();
+  const reloaded = new Game({ storage, now: () => now, random: () => 0 });
+  assert.equal(reloaded.state.rage, 37);
+  assert.equal(reloaded.state.rageFills, 3);
+  assert.equal(reloaded.state.meteor.progress, 640);
+  assert.deepEqual(reloaded.state.meteor.claimed, [500]);
+
+  // 跨日读取：外太空资源重置，怒气保留
+  now += 24 * 3600 * 1000;
+  const nextDay = new Game({ storage, now: () => now, random: () => 0 });
+  assert.equal(nextDay.state.rage, 37);
+  assert.equal(nextDay.state.rageFills, 3);
+  assert.equal(nextDay.state.meteor.progress, 0);
+  assert.deepEqual(nextDay.state.meteor.claimed, []);
+});

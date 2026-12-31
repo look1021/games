@@ -935,6 +935,51 @@ export function initUI(game) {
       .join('');
   }
 
+  function renderGauges() {
+    const rv = game.rageView();
+    const rageBar = $('rageBar');
+    const rageFill = $('rageFill');
+    const rageText = $('rageText');
+    if (rageBar && rageFill && rageText) {
+      rageBar.dataset.tier = String(rv.tier + 1);
+      rageBar.classList.toggle('full', rv.full);
+      rageBar.setAttribute('aria-valuenow', String(rv.rage));
+      rageBar.setAttribute('aria-valuetext', `怒气 ${rv.rage}/${rv.max}`);
+      rageFill.style.width = `${Math.max(0, Math.min(100, rv.percent * 100)).toFixed(1)}%`;
+      const range = `${rv.minLevel}~${rv.maxLevel}级`;
+      rageText.textContent = rv.full
+        ? `怒气 ${rv.rage}/${rv.max} · 下次${rv.name} ${range}`
+        : `怒气 ${rv.rage}/${rv.max} · 第${rv.pos}/${rv.cycle}次 · 暴击${range}`;
+      const probs = rv.levels.map((lv, i) => `Lv.${lv} ${rv.weights[i]}%`).join(' / ');
+      rageBar.title = `暴击怒气 ${rv.rage}/${rv.max} · 第${rv.pos}/${rv.cycle}次（${rv.name}）· ${probs}；满100后下一次产出必定暴击，超出母体链最高等级时按最高等级产出；每产出一个子部件按等级增加怒气`;
+    }
+
+    const mv = game.meteorView();
+    const meteorBar = $('meteorBar');
+    const meteorFill = $('meteorFill');
+    const meteorText = $('meteorText');
+    if (meteorBar && meteorFill && meteorText) {
+      meteorBar.setAttribute('aria-valuenow', String(mv.progress));
+      meteorBar.setAttribute('aria-valuetext', `外太空资源 ${mv.progress}/${mv.max}`);
+      meteorFill.style.width = `${Math.max(0, Math.min(100, mv.percent * 100)).toFixed(1)}%`;
+      if (mv.full) {
+        meteorText.textContent = `☄️ 外太空资源 ${mv.progress}/${mv.max} · 今日流星已满`;
+      } else if (mv.next) {
+        meteorText.textContent = `☄️ 外太空资源 ${mv.progress}/${mv.max} · 下一流星 ${mv.next.at}`;
+      } else {
+        meteorText.textContent = `☄️ 外太空资源 ${mv.progress}/${mv.max}`;
+      }
+      const ticks = meteorBar.querySelectorAll('.gauge-tick');
+      ticks.forEach((tick, i) => {
+        const ms = mv.milestones[i];
+        if (!ms) return;
+        tick.classList.toggle('reached', ms.reached);
+        tick.classList.toggle('claimed', ms.claimed);
+      });
+      meteorBar.title = `外太空资源 ${mv.progress}/${mv.max}（当日消耗能量累积，0点重置）· 500/750/1000 各降临一次流星，携带约 50~70 / 70~90 / 100~120 能量的子部件（至少 Lv.3，优先当前订单任务所需）`;
+    }
+  }
+
   function renderWarehouseModal() {
     const grid = $('whGrid');
     if (!grid) return;
@@ -1018,6 +1063,7 @@ export function initUI(game) {
     applyHintClasses();
     renderPartInfo();
     renderWarehouse();
+    renderGauges();
     renderEarth();
     renderSky();
     renderTimeline();
@@ -1427,5 +1473,6 @@ export function initUI(game) {
   setInterval(() => {
     game.tick();
     renderTop();
+    renderGauges();
   }, 500);
 }
