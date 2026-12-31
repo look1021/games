@@ -40,7 +40,7 @@ export const CONFIG = {
     volumeCapHigh: 4,
     highEnergy: 150,
   },
-  warehouse: { initial: 4, step: 2, max: 24, costBase: 8, costStep: 4 },
+  warehouse: { initial: 5, step: 1, max: 15, costBase: 8, costStep: 4 },
   saveKey: 'lumenv30.save.v1',
   legacySaveKey: 'lumenv22.prototype.v1',
 };

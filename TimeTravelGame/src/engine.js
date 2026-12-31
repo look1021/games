@@ -828,6 +828,40 @@ export class Game {
     return true;
   }
 
+  // 棋盘部件拖入小仓库（棋盘满时也可腾出空格）
+  moveToWarehouse(r, c) {
+    if (!isValidCell(r, c)) return { ok: false, reason: 'invalid', events: [] };
+    const idx = cellIndex(r, c);
+    const cell = this.state.cells[idx];
+    if (!cell) {
+      return { ok: false, reason: 'empty', events: [this.toast('这格没有可移动的部件', 1500)] };
+    }
+    if (cell.kind === 'frozen') {
+      return { ok: false, reason: 'frozen', events: [this.toast('冰冻格无法移动到小仓库', 1600)] };
+    }
+    if (this.warehouseCount() >= this.warehouseCapacity()) {
+      return {
+        ok: false,
+        reason: 'warehouseFull',
+        events: [this.toast('小仓库已满，先取出物品或扩建仓库', 1800)],
+      };
+    }
+    if (!this.addToWarehouse(cell)) {
+      return { ok: false, reason: 'warehouseFull', events: [] };
+    }
+    this.state.cells[idx] = null;
+    if (this.selected && this.selected.r === r && this.selected.c === c) this.selected = null;
+    if (!cell.mother) this.updateMaxLevel(cell.level);
+    this.save();
+    const name = cell.mother ? motherName(cell.kind, cell.level) : itemName(cell.kind, cell.level);
+    return {
+      ok: true,
+      item: cell,
+      from: { r, c },
+      events: [this.toast(`已将「${name}」移入小仓库`, 1500)],
+    };
+  }
+
   warehouseView() {
     const items = this.state.warehouse.map((stack, index) => ({
       index,

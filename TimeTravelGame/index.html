@@ -61,13 +61,12 @@
               <span class="pi-desc" id="piDesc">点击棋盘上的部件，查看名称、等级、合成路线与配方</span>
             </span>
           </div>
-          <div id="warehouse" class="warehouse">
+          <div id="warehouse" class="warehouse" role="button" tabindex="0" aria-label="打开小仓库">
             <div class="wh-head">
               <div class="wh-title">
                 <b>🧺 小仓库</b>
-                <span id="whCount">0/4</span>
+                <span id="whCount">0/5</span>
               </div>
-              <button id="whExpand" class="wh-expand" type="button">💎8 扩格 +2</button>
             </div>
             <div id="whList" class="wh-list"></div>
           </div>
@@ -177,6 +176,18 @@
         <section class="modal sheet" id="modalEdit">
           <div id="editBody"></div>
           <button class="close" data-close type="button">完成编辑</button>
+        </section>
+
+        <section class="modal modal-warehouse" id="modalWarehouse">
+          <div class="sheet-head">
+            <div>
+              <h3>🧺 小仓库</h3>
+              <p id="whModalSub">点击物品取回棋盘</p>
+            </div>
+            <span class="sheet-badge" id="whModalCount">0/5</span>
+          </div>
+          <div id="whGrid" class="wh-grid"></div>
+          <button class="close" data-close type="button">关闭</button>
         </section>
       </div>
 

@@ -21,6 +21,7 @@ const MODAL_IDS = [
   'modalInfo',
   'modalFog',
   'modalEdit',
+  'modalWarehouse',
 ];
 
 const reqSummary = (items = []) =>
@@ -43,6 +44,8 @@ export function initUI(game) {
   let pendingFog = null;
   let lpState = null;
   let suppressEarthClick = false;
+  let suppressBoardClick = false;
+  let dragState = null;
   let lastPop = null;
   let lastEpochId = null;
   let motherHintShown = false;
@@ -157,6 +160,7 @@ export function initUI(game) {
     else if (id === 'modalInfo') renderInfo();
     else if (id === 'modalFog') renderFogConfirm();
     else if (id === 'modalEdit') renderEdit();
+    else if (id === 'modalWarehouse') renderWarehouseModal();
   }
 
   function refreshOpenModal() {
@@ -409,15 +413,14 @@ export function initUI(game) {
 
   function applyHintClasses() {
     document.querySelectorAll('#board .cell.hint').forEach((el) => el.classList.remove('hint'));
+    // 倍数提示只做静态描边，不参与闪烁；闪烁仅作用于棋盘格子
     const mb = $('btnMulti');
-    if (mb) mb.classList.remove('hint');
+    const suggest = Boolean(hintState && hintState.action && hintState.action.action === 'multiplier');
+    if (mb) mb.classList.toggle('suggest', suggest);
     if (!hintState || hintState.phase !== 'on') return;
     for (const pos of hintState.cells || []) {
       const btn = board.querySelector(`.cell[data-r="${pos.r}"][data-c="${pos.c}"]`);
       if (btn) btn.classList.add('hint');
-    }
-    if (hintState.action && hintState.action.action === 'multiplier' && mb) {
-      mb.classList.add('hint');
     }
   }
 
@@ -917,20 +920,10 @@ export function initUI(game) {
     const view = game.warehouseView();
     const host = $('whList');
     const count = $('whCount');
-    const expand = $('whExpand');
     if (!host) return;
     count.textContent = `${view.used}/${view.capacity}`;
-    if (expand) {
-      if (view.canExpand) {
-        expand.disabled = false;
-        expand.textContent = `💎${view.expandCost} 扩格 +${CONFIG.warehouse.step}`;
-      } else {
-        expand.disabled = true;
-        expand.textContent = '已满格';
-      }
-    }
     if (!view.items.length) {
-      host.innerHTML = '<span class="wh-empty">空 · 棋盘满时闭环奖励会存入这里</span>';
+      host.innerHTML = '<span class="wh-empty">空 · 点击打开小仓库</span>';
       return;
     }
     host.innerHTML = view.items
@@ -940,6 +933,41 @@ export function initUI(game) {
         </button>`,
       )
       .join('');
+  }
+
+  function renderWarehouseModal() {
+    const grid = $('whGrid');
+    if (!grid) return;
+    const view = game.warehouseView();
+    const total = CONFIG.warehouse.max;
+    const pieces = [];
+    for (const it of view.items) {
+      for (let k = 0; k < it.count; k += 1) pieces.push(it);
+    }
+    const slots = [];
+    for (let i = 0; i < total; i += 1) {
+      const piece = pieces[i];
+      if (piece) {
+        slots.push(`<button class="wh-slot filled${piece.mother ? ' mother' : ''}" type="button" data-wh-take="${piece.index}" title="取回：${piece.name} Lv.${piece.level}">
+          <span class="ws-ico">${piece.icon}</span><span class="ws-name">${piece.name}</span>
+        </button>`);
+      } else if (i < view.capacity) {
+        slots.push('<div class="wh-slot empty"><span>空位</span></div>');
+      } else if (i === view.capacity && view.canExpand) {
+        slots.push(`<button class="wh-slot next" type="button" data-wh-expand="1" title="扩建这个格子：花费 ${view.expandCost} 宝石">
+          <span class="ws-cost">💎 ${view.expandCost}</span><span class="ws-name">扩建此格</span>
+        </button>`);
+      } else {
+        slots.push('<div class="wh-slot locked" aria-disabled="true"><span>🔒</span></div>');
+      }
+    }
+    grid.innerHTML = slots.join('');
+    const badge = $('whModalCount');
+    if (badge) badge.textContent = `${view.used}/${view.capacity}`;
+    const sub = $('whModalSub');
+    if (sub) {
+      sub.textContent = `当前宝石 💎 ${view.gems} · 点击物品取回棋盘，点击 💎 格子扩建此格`;
+    }
   }
 
   function renderCodex() {
@@ -1002,6 +1030,10 @@ export function initUI(game) {
   board.addEventListener('contextmenu', (e) => e.preventDefault());
 
   board.addEventListener('click', (e) => {
+    if (suppressBoardClick) {
+      suppressBoardClick = false;
+      return;
+    }
     const btn = e.target.closest('.cell');
     if (!btn) return;
     const r = Number(btn.dataset.r);
@@ -1030,6 +1062,91 @@ export function initUI(game) {
     refreshHint(false);
   });
 
+  // 棋盘部件按住拖动到小仓库：棋盘满时也可把部件移入仓库腾出空格
+  function warehouseDropHit(x, y) {
+    const wh = $('warehouse');
+    if (!wh) return false;
+    const rect = wh.getBoundingClientRect();
+    return x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom;
+  }
+
+  function clearDragVisual(ds) {
+    if (ds.ghost) {
+      ds.ghost.remove();
+      ds.ghost = null;
+    }
+    if (ds.btn) ds.btn.classList.remove('dragging');
+    const wh = $('warehouse');
+    if (wh) wh.classList.remove('drop-target');
+  }
+
+  function moveGhost(ds, x, y) {
+    if (!ds.ghost) return;
+    ds.ghost.style.left = `${x}px`;
+    ds.ghost.style.top = `${y}px`;
+  }
+
+  function startDragVisual(ds) {
+    ds.moved = true;
+    if (ds.btn) ds.btn.classList.add('dragging');
+    const cell = game.state.cells[cellIndex(ds.r, ds.c)];
+    const info = cellMarkup(cell);
+    const ghost = document.createElement('div');
+    ghost.className = 'drag-ghost';
+    ghost.innerHTML = info.html;
+    document.body.appendChild(ghost);
+    ds.ghost = ghost;
+    moveGhost(ds, ds.x, ds.y);
+  }
+
+  function endDrag(e, cancelled) {
+    if (!dragState) return;
+    const ds = dragState;
+    dragState = null;
+    clearDragVisual(ds);
+    if (!ds.moved) return;
+    suppressBoardClick = true;
+    setTimeout(() => {
+      suppressBoardClick = false;
+    }, 350);
+    if (cancelled) return;
+    if (!warehouseDropHit(e.clientX, e.clientY)) return;
+    const res = game.moveToWarehouse(ds.r, ds.c);
+    if (res && res.ok) {
+      focused = null;
+      lastPop = null;
+    }
+    processEvents((res && res.events) || []);
+    renderAll();
+    refreshHint(false);
+  }
+
+  board.addEventListener('pointerdown', (e) => {
+    if (e.button !== undefined && e.button !== 0) return;
+    const btn = e.target.closest('.cell');
+    if (!btn) return;
+    const r = Number(btn.dataset.r);
+    const c = Number(btn.dataset.c);
+    const cell = game.state.cells[cellIndex(r, c)];
+    if (!cell || cell.kind === 'frozen') return;
+    dragState = { r, c, btn, x: e.clientX, y: e.clientY, moved: false, ghost: null };
+  });
+
+  window.addEventListener('pointermove', (e) => {
+    if (!dragState) return;
+    const ds = dragState;
+    if (!ds.moved) {
+      if (Math.hypot(e.clientX - ds.x, e.clientY - ds.y) <= 8) return;
+      startDragVisual(ds);
+    }
+    moveGhost(ds, e.clientX, e.clientY);
+    const wh = $('warehouse');
+    if (wh) wh.classList.toggle('drop-target', warehouseDropHit(e.clientX, e.clientY));
+  });
+
+  window.addEventListener('pointerup', (e) => endDrag(e, false));
+  window.addEventListener('pointercancel', (e) => endDrag(e, true));
+
   // 点击任务卡：未集齐 → 选中并开始提示；已集齐 → 提交
   const onTaskClick = (e) => {
     const card = e.target.closest('[data-task]');
@@ -1057,11 +1174,23 @@ export function initUI(game) {
   $('taskList').addEventListener('click', onTaskClick);
   $('timelineList').addEventListener('click', onTaskClick);
 
+  const whEl = $('warehouse');
+  if (whEl) {
+    whEl.addEventListener('click', () => openModal('modalWarehouse'));
+    whEl.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        openModal('modalWarehouse');
+      }
+    });
+  }
+
   const whList = $('whList');
   if (whList) {
     whList.addEventListener('click', (e) => {
       const chip = e.target.closest('[data-wh]');
       if (!chip) return;
+      e.stopPropagation();
       const res = game.takeFromWarehouse(Number(chip.dataset.wh));
       if (res && res.target) {
         lastPop = { r: res.target.r, c: res.target.c };
@@ -1073,12 +1202,24 @@ export function initUI(game) {
     });
   }
 
-  const whExpand = $('whExpand');
-  if (whExpand) {
-    whExpand.addEventListener('click', () => {
-      const res = game.expandWarehouse();
+  const whGrid = $('whGrid');
+  if (whGrid) {
+    whGrid.addEventListener('click', (e) => {
+      const slot = e.target.closest('[data-wh-expand],[data-wh-take]');
+      if (!slot) return;
+      let res = null;
+      if (slot.dataset.whExpand) {
+        res = game.expandWarehouse();
+      } else {
+        res = game.takeFromWarehouse(Number(slot.dataset.whTake));
+      }
+      if (res && res.target) {
+        lastPop = { r: res.target.r, c: res.target.c };
+        focused = { r: res.target.r, c: res.target.c };
+      }
       processEvents((res && res.events) || []);
       renderAll();
+      refreshHint(false);
     });
   }
 

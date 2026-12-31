@@ -317,25 +317,27 @@ test('棋盘满时奖励进入小仓库；仓库可堆叠、满仓折算金币�
   assert.equal(game2.warehouseCount(), 1);
 });
 
-test('小仓库初始 4 格，可用宝石扩建，受最大容量与宝石数量约束', () => {
+test('小仓库初始 5 格（5×3 共 15 格），逐格扩建，费用递增并受最大容量与宝石约束', () => {
   const game = newGame();
   assert.equal(game.state.warehouseSlots, CONFIG.warehouse.initial);
-  assert.equal(CONFIG.warehouse.initial, 4);
+  assert.equal(CONFIG.warehouse.initial, 5);
+  assert.equal(CONFIG.warehouse.max, 15);
   const view0 = game.warehouseView();
-  assert.equal(view0.capacity, 4);
+  assert.equal(view0.capacity, 5);
+  assert.equal(view0.canExpand, true);
   assert.equal(view0.expandCost, 8);
 
-  // 首次扩建：4 → 6，消耗 8 宝石
+  // 首次扩建：5 → 6，消耗 8 宝石
   let res = game.expandWarehouse();
   assert.equal(res.ok, true);
   assert.equal(res.capacity, 6);
   assert.equal(res.cost, 8);
   assert.equal(game.state.gems, 22);
 
-  // 第二次扩建：6 → 8，消耗 12 宝石
+  // 第二次扩建：6 → 7，消耗 12 宝石
   res = game.expandWarehouse();
   assert.equal(res.ok, true);
-  assert.equal(res.capacity, 8);
+  assert.equal(res.capacity, 7);
   assert.equal(res.cost, 12);
   assert.equal(game.state.gems, 10);
 
@@ -343,18 +345,89 @@ test('小仓库初始 4 格，可用宝石扩建，受最大容量与宝石数�
   res = game.expandWarehouse();
   assert.equal(res.ok, false);
   assert.equal(res.reason, 'noGems');
-  assert.equal(game.state.warehouseSlots, 8);
+  assert.equal(game.state.warehouseSlots, 7);
 
-  // 补足宝石后一直扩到上限
+  // 补足宝石后一直扩到上限 15
   game.state.gems = 10000;
   while (game.warehouseCapacity() < CONFIG.warehouse.max) {
     res = game.expandWarehouse();
     assert.equal(res.ok, true);
+    assert.equal(res.capacity, game.warehouseCapacity());
   }
-  assert.equal(game.warehouseCapacity(), CONFIG.warehouse.max);
+  assert.equal(game.warehouseCapacity(), 15);
+  const maxView = game.warehouseView();
+  assert.equal(maxView.canExpand, false);
+  assert.equal(maxView.expandCost, null);
   res = game.expandWarehouse();
   assert.equal(res.ok, false);
   assert.equal(res.reason, 'maxed');
+});
+
+test('拖拽入仓：可将棋盘部件移入小仓库腾出空格；冰冻格、空格、仓库满时不可移', () => {
+  const game = newGame();
+  // 棋盘全满
+  game.state.cells = game.state.cells.map((cell) => cell || { kind: 'dust', level: 2 });
+  assert.equal(emptySlots(game).length, 0);
+
+  // 冰冻格不可移入
+  const frozen = game.moveToWarehouse(0, 0);
+  assert.equal(frozen.ok, false);
+  assert.equal(frozen.reason, 'frozen');
+
+  // 找三个非冰冻格（第一卷首行含冰冻格）
+  const picks = [];
+  for (let r = 0; r < ROWS && picks.length < 3; r += 1) {
+    for (let c = 0; c < COLS && picks.length < 3; c += 1) {
+      const cell = game.state.cells[cellIndex(r, c)];
+      if (cell && cell.kind !== 'frozen') picks.push({ r, c });
+    }
+  }
+  const [a, b, c3] = picks;
+
+  // 移入子件：棋盘腾出空格，仓库记录 1 件
+  const first = game.moveToWarehouse(a.r, a.c);
+  assert.equal(first.ok, true);
+  assert.deepEqual(first.item, { kind: 'dust', level: 2 });
+  assert.equal(game.state.cells[cellIndex(a.r, a.c)], null);
+  assert.equal(game.warehouseCount(), 1);
+  assert.equal(emptySlots(game).length, 1);
+
+  // 再移同种部件：仓库堆叠为 2 件
+  const second = game.moveToWarehouse(b.r, b.c);
+  assert.equal(second.ok, true);
+  assert.equal(game.state.warehouse.length, 1);
+  assert.equal(game.state.warehouse[0].count, 2);
+  assert.equal(emptySlots(game).length, 2);
+
+  // 空格不可移
+  const empty = game.moveToWarehouse(a.r, a.c);
+  assert.equal(empty.ok, false);
+  assert.equal(empty.reason, 'empty');
+
+  // 仓库装满后不可再移入，棋盘部件保留
+  while (game.warehouseCount() < game.warehouseCapacity()) {
+    game.grantItem({ kind: 'worm', level: 3 });
+  }
+  const fullRes = game.moveToWarehouse(c3.r, c3.c);
+  assert.equal(fullRes.ok, false);
+  assert.equal(fullRes.reason, 'warehouseFull');
+  assert.ok(game.state.cells[cellIndex(c3.r, c3.c)]);
+
+  // 被选中的母体移入仓库后取消选中，且仓库保留母体标记
+  game.state.warehouse = [];
+  game.state.cells[cellIndex(4, 3)] = { kind: 'dust', level: 1, mother: true };
+  game.selected = null;
+  game.clickCell(4, 3);
+  assert.deepEqual(game.selected, { r: 4, c: 3 });
+  const moved = game.moveToWarehouse(4, 3);
+  assert.equal(moved.ok, true);
+  assert.equal(moved.item.mother, true);
+  assert.equal(game.selected, null);
+  assert.equal(game.state.cells[cellIndex(4, 3)], null);
+  assert.equal(
+    game.state.warehouse.some((s) => s.mother && s.kind === 'dust' && s.count === 1),
+    true,
+  );
 });
 
 test('旧存档迁移：忽略旧完成任务记录，重建本轮循环，保留资源与棋盘', () => {
@@ -386,6 +459,11 @@ test('旧存档迁移：忽略旧完成任务记录，重建本轮循环，保�
   const migrated = newGame(oldWarehouse);
   assert.equal(migrated.warehouseCount(), 6);
   assert.equal(migrated.state.warehouseSlots, 6);
+
+  // 旧版 4 格仓库容量按新初始 5 格归一化
+  const oldSlots = JSON.stringify({ gems: 5, warehouseSlots: 4, warehouse: [] });
+  const normalized = newGame(oldSlots);
+  assert.equal(normalized.warehouseCapacity(), 5);
 });
 
 test('存档读取：保存后重新加载，循环轮次、任务与仓库内容保持一致', () => {
