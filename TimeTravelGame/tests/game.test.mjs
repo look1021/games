@@ -78,25 +78,24 @@ test('初始状态：每卷 12 个任务、仓库为空、第一卷有 30 冰冻
   assert.equal(mothers[0].kind, 'dust');
 });
 
-test('母体交互：首次点击选中，再点产出；同级同类母体可合并升级且等级上限受限', () => {
+test('母体交互：点击直接产出子件；长按选中后点同级母体可合并升级且等级上限受限', () => {
   const game = newGame();
-  // 第一卷母体位于 (4,3)
+  // 第一卷母体位于 (4,3)：单击直接产出，只消耗 1 点能量
   let res = game.clickCell(4, 3);
   assert.equal(res.ok, true);
-  assert.equal(res.kind, 'selectMother');
-  assert.deepEqual(game.selected, { r: 4, c: 3 });
-  assert.equal(game.state.energy, 30);
-
-  res = game.clickCell(4, 3);
-  assert.equal(res.ok, true);
   assert.equal(game.state.energy, 29);
+  assert.equal(res.outputs.length, 1);
+  assert.equal(game.state.cells[cellIndex(4, 3)].mother, true);
   const dusts = game.state.cells.filter((c) => c && !c.mother && c.kind === 'dust' && c.level === 1);
   assert.equal(dusts.length, 1);
 
-  // 在相邻空格放一个同级母体，合并升级为 Lv2
+  // 长按选中后点同级同类母体，合并升级为 Lv2（落在被点的母体格）
   game.state.cells[cellIndex(4, 2)] = { kind: 'dust', level: 1, mother: true };
   game.selected = null;
-  game.clickCell(4, 3);
+  const sel = game.clickCell(4, 3, { select: true });
+  assert.equal(sel.ok, true);
+  assert.equal(sel.kind, 'selectMother');
+  assert.deepEqual(game.selected, { r: 4, c: 3 });
   res = game.clickCell(4, 2);
   assert.equal(res.ok, true);
   assert.equal(res.kind, 'motherMerge');
@@ -105,10 +104,8 @@ test('母体交互：首次点击选中，再点产出；同级同类母体可�
   assert.equal(game.state.cells[cellIndex(4, 2)].mother, true);
   assert.equal(game.state.cells[cellIndex(4, 3)], null);
 
-  // Lv2 母体产出：Lv1 + Lv2 子件
+  // Lv2 母体：单次点击产出 Lv1 + Lv2 两个子件
   const before = game.state.cells.filter((c) => c && !c.mother && c.kind === 'dust').length;
-  const res2 = game.startProduce ? null : game.clickCell(4, 2); // select
-  assert.equal(res2.kind, 'selectMother');
   const prod = game.clickCell(4, 2);
   assert.equal(prod.ok, true);
   assert.equal(prod.outputs.length, 2);
@@ -116,11 +113,11 @@ test('母体交互：首次点击选中，再点产出；同级同类母体可�
   const after = game.state.cells.filter((c) => c && !c.mother && c.kind === 'dust').length;
   assert.equal(after, before + 2);
 
-  // Lv3 封顶：两个 Lv3 合并失败
+  // Lv3 封顶：两个 Lv3 母体合并失败
   game.state.cells[cellIndex(4, 2)] = { kind: 'dust', level: 3, mother: true };
   game.state.cells[cellIndex(4, 4)] = { kind: 'dust', level: 3, mother: true };
   game.selected = null;
-  game.clickCell(4, 2);
+  game.clickCell(4, 2, { select: true });
   const capped = game.clickCell(4, 4);
   assert.equal(capped.ok, false);
   assert.equal(capped.reason, 'maxLevel');
@@ -279,9 +276,9 @@ test('棋盘满时奖励进入小仓库；仓库可堆叠、满仓折算金币�
   const mother = game2.state.cells.findIndex((c) => c && c.mother);
   const mr = Math.floor(mother / COLS);
   const mc = mother % COLS;
-  game2.clickCell(mr, mc);
   const prod = game2.clickCell(mr, mc);
   assert.equal(prod.ok, true);
+  assert.equal(prod.outputs.length, 1);
   assert.equal(prod.outputs[0].where, 'warehouse');
   assert.equal(game2.warehouseCount(), 1);
 });
@@ -457,8 +454,7 @@ test('图鉴：初始解锁碎石子母体，产出/合成/母体升级后逐级
   assert.equal(dust().levels[0].unlocked, false, '未产出的子件不应解锁');
   assert.equal(view.got, 1);
 
-  // 母体产出碎石子 Lv1
-  game.clickCell(4, 3);
+  // 母体单次点击产出碎石子 Lv1
   game.clickCell(4, 3);
   assert.equal(dust().levels[0].unlocked, true);
 
@@ -474,7 +470,7 @@ test('图鉴：初始解锁碎石子母体，产出/合成/母体升级后逐级
   // 母体合并升级 → 解锁母体 Lv2
   game.state.cells[cellIndex(4, 2)] = { kind: 'dust', level: 1, mother: true };
   game.selected = null;
-  game.clickCell(4, 3);
+  game.clickCell(4, 3, { select: true });
   const motherMerge = game.clickCell(4, 2);
   assert.equal(motherMerge.kind, 'motherMerge');
   assert.equal(dust().mothers[1].unlocked, true);
@@ -510,10 +506,9 @@ test('回归：冰冻格解冻、能量不足、升级解锁第二卷、第二�
   assert.equal(game.state.cells[cellIndex(0, 0)].kind, 'dust');
   assert.equal(game.state.cells[cellIndex(0, 0)].level, 2);
 
-  // 能量不足：母体首次点击为选中，再点一次才产出
+  // 能量不足：母体单击直接产出失败并弹出补能窗
   game.state.energy = 0;
   game.selected = null;
-  game.clickCell(4, 3);
   const noEnergy = game.clickCell(4, 3);
   assert.equal(noEnergy.ok, false);
   assert.equal(noEnergy.reason, 'noEnergy');

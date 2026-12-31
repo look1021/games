@@ -315,9 +315,9 @@ export function initUI(game) {
     }
     if (cell.mother) {
       const max = motherMaxLevelOf(cell.kind);
-      const segs = [`再点产出「${itemName(cell.kind, 1)} Lv.1」`];
+      const segs = [`点击产出「${itemName(cell.kind, 1)} Lv.1」`];
       if (cell.level >= 2) segs.push(`额外产出「${itemName(cell.kind, cell.level)} Lv.${cell.level}」`);
-      if (cell.level < max) segs.push(`同级同类母体可合并升级为「${motherName(cell.kind, cell.level + 1)}」`);
+      if (cell.level < max) segs.push(`长按选中后点同级同类母体可合并升级为「${motherName(cell.kind, cell.level + 1)}」`);
       else segs.push('已达母体最高级');
       return {
         icon: motherIcon(cell.kind, cell.level),
@@ -840,11 +840,63 @@ export function initUI(game) {
   }
 
   // ---------- events ----------
-  board.addEventListener('click', (e) => {
+  // 母体长按选中（用于合并升级）；普通点击直接产出子件
+  let motherPress = null;
+  let suppressBoardClick = false;
+  board.addEventListener('pointerdown', (e) => {
     const btn = e.target.closest('.cell');
     if (!btn) return;
     const r = Number(btn.dataset.r);
     const c = Number(btn.dataset.c);
+    const cell = game.state.cells[cellIndex(r, c)];
+    if (!cell || !cell.mother) return;
+    if (motherPress && motherPress.timer) clearTimeout(motherPress.timer);
+    motherPress = {
+      x: e.clientX,
+      y: e.clientY,
+      timer: setTimeout(() => {
+        motherPress = null;
+        suppressBoardClick = true;
+        setTimeout(() => {
+          suppressBoardClick = false;
+        }, 500);
+        const res = game.clickCell(r, c, { select: true });
+        if (res && res.kind === 'selectMother') {
+          focused = { r, c };
+          showToast('已选中母体：再点同级同类母体合并升级', 2200);
+        }
+        processEvents((res && res.events) || []);
+        renderAll();
+      }, 420),
+    };
+  });
+  const cancelMotherPress = (e) => {
+    if (!motherPress) return;
+    if (e && e.type === 'pointermove') {
+      const dx = e.clientX - motherPress.x;
+      const dy = e.clientY - motherPress.y;
+      if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return;
+    }
+    clearTimeout(motherPress.timer);
+    motherPress = null;
+  };
+  board.addEventListener('pointerup', cancelMotherPress);
+  board.addEventListener('pointercancel', cancelMotherPress);
+  board.addEventListener('pointerleave', cancelMotherPress);
+  board.addEventListener('pointermove', cancelMotherPress);
+  board.addEventListener('contextmenu', (e) => e.preventDefault());
+
+  board.addEventListener('click', (e) => {
+    if (suppressBoardClick) {
+      suppressBoardClick = false;
+      return;
+    }
+    const btn = e.target.closest('.cell');
+    if (!btn) return;
+    const r = Number(btn.dataset.r);
+    const c = Number(btn.dataset.c);
+    const before = game.state.cells[cellIndex(r, c)];
+    const wasMother = Boolean(before && before.mother);
     const res = game.clickCell(r, c);
     if (res && res.target) {
       lastPop = { r: res.target.r, c: res.target.c };
@@ -853,9 +905,9 @@ export function initUI(game) {
       focused = { r, c };
     }
     processEvents(res.events || []);
-    if (res && res.kind === 'selectMother' && !motherHintShown) {
+    if (wasMother && res && res.ok && res.outputs && !motherHintShown) {
       motherHintShown = true;
-      showToast('已选中母体：再点一次产出；点同级同类母体合并升级', 2400);
+      showToast('母体点击直接产出；长按母体可选中，再点同级母体合并升级', 2600);
     }
     renderAll();
   });

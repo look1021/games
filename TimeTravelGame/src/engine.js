@@ -1097,17 +1097,27 @@ export class Game {
     };
   }
 
-  // 母体交互：首次点击选中；再次点击产出；点击同级同类母体合并升级
-  clickMother(r, c, cell) {
+  // 母体交互：点击直接产出；长按（opts.select）选中后，再点同级同类母体合并升级
+  clickMother(r, c, cell, opts = {}) {
     const idx = cellIndex(r, c);
-    if (this.selected && this.selected.r === r && this.selected.c === c) {
-      this.selected = null;
-      return this.tapMother(r, c);
+    if (opts && opts.select) {
+      if (this.selected && this.selected.r === r && this.selected.c === c) {
+        this.selected = null;
+        return { ok: true, kind: 'deselect', events: [] };
+      }
+      this.selected = { r, c };
+      return {
+        ok: true,
+        kind: 'selectMother',
+        selected: { r, c },
+        events: [],
+      };
     }
     if (this.selected) {
       const sIdx = cellIndex(this.selected.r, this.selected.c);
       const sCell = this.state.cells[sIdx];
-      if (sCell && sCell.mother && sCell.kind === cell.kind && sCell.level === cell.level) {
+      const isOther = this.selected.r !== r || this.selected.c !== c;
+      if (isOther && sCell && sCell.mother && sCell.kind === cell.kind && sCell.level === cell.level) {
         const maxM = motherMaxLevelOf(cell.kind);
         if (cell.level >= maxM) {
           this.selected = null;
@@ -1132,23 +1142,18 @@ export class Game {
         };
       }
     }
-    this.selected = { r, c };
-    return {
-      ok: true,
-      kind: 'selectMother',
-      selected: { r, c },
-      events: [],
-    };
+    this.selected = null;
+    return this.tapMother(r, c);
   }
 
-  clickCell(r, c) {
+  clickCell(r, c, opts = {}) {
     if (!isValidCell(r, c)) return { ok: false, reason: 'invalid', events: [] };
     const idx = cellIndex(r, c);
     const cell = this.state.cells[idx];
     if (!cell) {
       return { ok: false, reason: 'empty', events: [] };
     }
-    if (cell.mother) return this.clickMother(r, c, cell);
+    if (cell.mother) return this.clickMother(r, c, cell, opts);
 
     if (this.selected) {
       const sIdx = cellIndex(this.selected.r, this.selected.c);
