@@ -48,6 +48,8 @@ export function initUI(game) {
   let motherHintShown = false;
   let lastReadyKey = '';
   let focused = null;
+  let selectedTaskId = null;
+  let hintState = null;
 
   // ---------- stage fit & stars ----------
   function fit() {
@@ -208,7 +210,13 @@ export function initUI(game) {
   }
 
   function taskCardHtml(node, idx) {
-    const cls = ['task-card', node.ready ? 'ready' : 'waiting', node.combo ? 'combo' : '']
+    const isSelected = node.id === selectedTaskId;
+    const cls = [
+      'task-card',
+      node.ready ? 'ready' : 'waiting',
+      node.combo ? 'combo' : '',
+      isSelected ? 'selected' : '',
+    ]
       .filter(Boolean)
       .join(' ');
     const req = node.items
@@ -217,7 +225,9 @@ export function initUI(game) {
           `<span class="tc-req ${it.enough ? 'ok' : ''}"><i>${itemIcon(it.kind, it.level)}</i><b>${it.name}</b><em>${it.have}/${it.count}</em></span>`,
       )
       .join('');
-    const foot = node.ready ? '点击提交' : '集齐后可提交';
+    let foot = node.ready ? '点击提交' : '集齐后可提交';
+    if (isSelected && node.ready) foot = '已集齐 · 点击提交';
+    else if (isSelected) foot = '当前选中 · 跟随提示';
     const comboTag = node.combo ? '<i class="tc-combo">组合</i>' : '';
     return `<button class="${cls}" type="button" data-task="${node.id}" title="${node.text}">
       <span class="tc-top">
@@ -388,6 +398,138 @@ export function initUI(game) {
       tag.hidden = !data.tag;
     }
     desc.textContent = data.desc;
+  }
+
+  // ---------- 任务选中与提示闪烁 ----------
+  function stopHintBlink() {
+    if (hintState && hintState.timer) clearTimeout(hintState.timer);
+    hintState = null;
+    applyHintClasses();
+  }
+
+  function applyHintClasses() {
+    document.querySelectorAll('#board .cell.hint').forEach((el) => el.classList.remove('hint'));
+    const mb = $('btnMulti');
+    if (mb) mb.classList.remove('hint');
+    if (!hintState || hintState.phase !== 'on') return;
+    for (const pos of hintState.cells || []) {
+      const btn = board.querySelector(`.cell[data-r="${pos.r}"][data-c="${pos.c}"]`);
+      if (btn) btn.classList.add('hint');
+    }
+    if (hintState.action && hintState.action.action === 'multiplier' && mb) {
+      mb.classList.add('hint');
+    }
+  }
+
+  function hintActionText(action) {
+    if (!action) return '';
+    if (action.action === 'produce') {
+      const m = action.cells[0];
+      return `提示：点击${motherName(m.kind, m.level)}产出「${itemName(action.kind, action.level)} Lv.${action.level}」`;
+    }
+    if (action.action === 'merge') {
+      if (action.via === 'recipe') {
+        const [a, b] = action.parts;
+        return `提示：合并「${itemName(a.kind, a.level)}」与「${itemName(b.kind, b.level)}」→「${itemName(action.out.kind, action.out.level)}」`;
+      }
+      const p = action.parts[0];
+      return `提示：合并两个「${itemName(p.kind, p.level)}」→「${itemName(action.out.kind, action.out.level)}」`;
+    }
+    if (action.action === 'multiplier') {
+      return `提示：先将母体倍数切到 x${action.targetMultiplier}，再点击母体产出「${itemName(action.kind, action.level)} Lv.${action.level}」`;
+    }
+    return '';
+  }
+
+  function boardSignature() {
+    const parts = game.state.cells.map((cell, i) =>
+      cell ? `${i}:${cell.kind}${cell.level}${cell.mother ? 'm' : ''}` : '',
+    );
+    return `${game.currentMultiplier()}|${parts.filter(Boolean).join(',')}`;
+  }
+
+  function scheduleHintOff(st) {
+    st.timer = setTimeout(() => {
+      if (hintState !== st) return;
+      st.phase = 'off';
+      applyHintClasses();
+      st.remaining -= 1;
+      if (st.remaining > 0) {
+        st.timer = setTimeout(() => {
+          if (hintState !== st) return;
+          st.phase = 'on';
+          applyHintClasses();
+          scheduleHintOff(st);
+        }, 550);
+      } else {
+        st.timer = null;
+      }
+    }, 450);
+  }
+
+  function startHintBlink(action, sig, boardSig) {
+    stopHintBlink();
+    const st = {
+      action,
+      sig,
+      boardSig,
+      cells: action.cells || [],
+      remaining: 5,
+      phase: 'on',
+      timer: null,
+    };
+    hintState = st;
+    applyHintClasses();
+    const text = hintActionText(action);
+    if (text) showToast(text, 2000);
+    scheduleHintOff(st);
+  }
+
+  function refreshHint(forceRestart = false) {
+    if (!selectedTaskId) {
+      stopHintBlink();
+      return;
+    }
+    const res = game.taskHint(selectedTaskId);
+    if (!res || !res.ok) {
+      selectedTaskId = null;
+      stopHintBlink();
+      return;
+    }
+    if (res.satisfied) {
+      const wasRunning = Boolean(hintState && hintState.remaining > 0);
+      stopHintBlink();
+      if (wasRunning || forceRestart) {
+        showToast('当前选中任务已集齐，点击任务卡提交', 1800);
+      }
+      return;
+    }
+    const action = res.action || {};
+    if (action.action === 'none') {
+      stopHintBlink();
+      if (forceRestart) {
+        showToast('当前棋盘无法产出该任务所需部件，请检查母体或切换卷', 2200);
+      }
+      return;
+    }
+    const boardSig = boardSignature();
+    const sig = [
+      action.action,
+      action.via || '',
+      `${action.kind || ''}:${action.level || ''}`,
+      action.out ? `${action.out.kind}:${action.out.level}` : '',
+      (action.cells || []).map((p) => `${p.r},${p.c}`).join(';'),
+      action.targetMultiplier || '',
+    ].join('|');
+    if (!forceRestart && hintState && hintState.sig === sig && hintState.boardSig === boardSig) {
+      return;
+    }
+    startHintBlink(action, sig, boardSig);
+  }
+
+  function clearTaskSelection() {
+    selectedTaskId = null;
+    stopHintBlink();
   }
 
   function renderBoard() {
@@ -605,7 +747,8 @@ export function initUI(game) {
         const stateCls = node.done ? 'done' : isCurrent ? 'current' : '';
         const mark = node.done ? '✓' : isCurrent ? '▶' : String(idx + 1);
         const go = node.done ? '已完成' : node.ready ? '提交' : '未集齐';
-        return `<button class="task-item ${stateCls} ${node.done ? 'done' : node.ready ? 'ready' : ''}" type="button" data-task="${node.id}">
+        const selCls = node.id === selectedTaskId ? 'selected' : '';
+        return `<button class="task-item ${stateCls} ${node.done ? 'done' : node.ready ? 'ready' : ''} ${selCls}" type="button" data-task="${node.id}">
           <span class="state">${mark}</span>
           <span class="txt"><b>${node.text}</b><small>需求：${reqSummary(node.items)}</small></span>
           <span class="rw">+${node.gold} 金币</span>
@@ -844,6 +987,7 @@ export function initUI(game) {
     renderVolume();
     renderPanel();
     renderBoard();
+    applyHintClasses();
     renderPartInfo();
     renderWarehouse();
     renderEarth();
@@ -883,15 +1027,32 @@ export function initUI(game) {
       );
     }
     renderAll();
+    refreshHint(false);
   });
 
+  // 点击任务卡：未集齐 → 选中并开始提示；已集齐 → 提交
   const onTaskClick = (e) => {
     const card = e.target.closest('[data-task]');
     if (!card) return;
-    const res = game.submitTask(card.dataset.task);
-    if (res.ok) floatGold(card.getBoundingClientRect(), `+${res.gold} 🪙`);
-    processEvents(res.events || []);
-    renderAll();
+    const id = card.dataset.task;
+    const tl = game.timelineView();
+    const node = tl.nodes.find((n) => n.id === id);
+    if (!node) return;
+    if (node.canSubmit) {
+      const res = game.submitTask(id);
+      if (res.ok) {
+        floatGold(card.getBoundingClientRect(), `+${res.gold} 🪙`);
+        if (selectedTaskId === id) clearTaskSelection();
+      }
+      processEvents(res.events || []);
+      renderAll();
+      refreshHint(false);
+      return;
+    }
+    selectedTaskId = id;
+    if (activeView === 'timeline') setView('merge');
+    else renderAll();
+    refreshHint(true);
   };
   $('taskList').addEventListener('click', onTaskClick);
   $('timelineList').addEventListener('click', onTaskClick);
@@ -908,6 +1069,7 @@ export function initUI(game) {
       }
       processEvents((res && res.events) || []);
       renderAll();
+      refreshHint(false);
     });
   }
 
@@ -1045,6 +1207,7 @@ export function initUI(game) {
     if (!btn || btn.disabled) return;
     const res = game.enterVolume(Number(btn.dataset.vol));
     processEvents(res.events || []);
+    if (res && res.ok) clearTaskSelection();
     closeModals();
     setView('merge');
   });
@@ -1066,6 +1229,7 @@ export function initUI(game) {
       const res = game.cycleMultiplier();
       processEvents((res && res.events) || []);
       renderAll();
+      refreshHint(false);
     });
   }
   $('btnInfo').addEventListener('click', () => openModal('modalInfo'));
@@ -1080,6 +1244,7 @@ export function initUI(game) {
     }
     const res = game.enterVolume(target);
     processEvents(res.events || []);
+    if (res && res.ok) clearTaskSelection();
     setView('merge');
   });
 

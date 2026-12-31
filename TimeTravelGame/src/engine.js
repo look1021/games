@@ -1040,6 +1040,133 @@ export class Game {
     };
   }
 
+  // ---------- 任务提示（V3.6）：查看当前棋盘能否满足选中任务，并给出下一步提示 ----------
+  hintMotherCells(kind) {
+    const out = [];
+    for (let r = 0; r < ROWS; r += 1) {
+      for (let c = 0; c < COLS; c += 1) {
+        const cell = this.state.cells[cellIndex(r, c)];
+        if (cell && cell.mother && cell.kind === kind) {
+          out.push({ r, c, kind: cell.kind, level: cell.level, mother: true });
+        }
+      }
+    }
+    return out;
+  }
+
+  hintNextAction(kind, level, virtual, depth = 0) {
+    if (depth > 12) return { action: 'none', reason: 'tooDeep', kind, level };
+    const motherKind = isMotherKind(kind);
+    const produced = motherKind ? this.producedLevelFor(kind) : 0;
+
+    // 母体当前倍数正好产出目标等级：直接提示点击母体
+    if (motherKind && produced === level) {
+      const cells = this.hintMotherCells(kind);
+      if (!cells.length) return { action: 'none', reason: 'noMother', kind, level };
+      return { action: 'produce', kind, level, cells, cost: this.currentMultiplier() };
+    }
+
+    // 母体当前倍数高于目标等级：提示先把倍数切回可用等级
+    if (motherKind && produced > level) {
+      const opts = this.availableMultipliers();
+      let target = opts.includes(level) ? level : null;
+      if (target === null) {
+        const lower = opts.filter((o) => o < level).sort((a, b) => b - a);
+        if (lower.length) target = lower[0];
+      }
+      if (target !== null) {
+        const cells = this.hintMotherCells(kind);
+        if (!cells.length) return { action: 'none', reason: 'noMother', kind, level };
+        return {
+          action: 'multiplier',
+          kind,
+          level,
+          targetMultiplier: target,
+          currentMultiplier: produced,
+          cells,
+        };
+      }
+    }
+
+    // 配方合成（线虫 = 单细胞 + 神经末梢；环节动物 = 线虫 + 血管）
+    const rec = RECIPES.find((r) => r.out === kind);
+    if (rec) {
+      const aList = virtual.get(`${rec.a}:${level}`) || [];
+      const bList = virtual.get(`${rec.b}:${level}`) || [];
+      if (aList.length && bList.length) {
+        return {
+          action: 'merge',
+          via: 'recipe',
+          out: { kind, level },
+          parts: [
+            { kind: rec.a, level },
+            { kind: rec.b, level },
+          ],
+          cells: [aList[0], bList[0]],
+        };
+      }
+      const missKind = !aList.length ? rec.a : rec.b;
+      return this.hintNextAction(missKind, level, virtual, depth + 1);
+    }
+
+    if (level > 1) {
+      const lowerList = virtual.get(`${kind}:${level - 1}`) || [];
+      if (lowerList.length >= 2) {
+        return {
+          action: 'merge',
+          via: 'same',
+          out: { kind, level },
+          parts: [{ kind, level: level - 1 }],
+          cells: [lowerList[0], lowerList[1]],
+        };
+      }
+      return this.hintNextAction(kind, level - 1, virtual, depth + 1);
+    }
+
+    return { action: 'none', reason: 'impossible', kind, level };
+  }
+
+  taskHint(nodeId) {
+    const loop = this.ensureLoop();
+    const node = loop.tasks.find((n) => n.id === nodeId);
+    if (!node) return { ok: false, reason: 'unknown' };
+
+    const virtual = new Map();
+    for (let r = 0; r < ROWS; r += 1) {
+      for (let c = 0; c < COLS; c += 1) {
+        const cell = this.state.cells[cellIndex(r, c)];
+        if (!cell || cell.mother || cell.kind === 'frozen') continue;
+        const key = `${cell.kind}:${cell.level}`;
+        const list = virtual.get(key) || [];
+        list.push({ r, c, kind: cell.kind, level: cell.level });
+        virtual.set(key, list);
+      }
+    }
+
+    const items = node.items || [];
+    for (let i = 0; i < items.length; i += 1) {
+      const it = items[i];
+      const key = `${it.kind}:${it.level}`;
+      const list = virtual.get(key) || [];
+      const take = Math.min(list.length, it.count);
+      if (take > 0) virtual.set(key, list.slice(take));
+      const remaining = it.count - take;
+      if (remaining > 0) {
+        const action = this.hintNextAction(it.kind, it.level, virtual, 0);
+        return {
+          ok: true,
+          satisfied: false,
+          taskId: node.id,
+          itemIndex: i,
+          item: { kind: it.kind, level: it.level, count: it.count, have: take },
+          remaining,
+          action,
+        };
+      }
+    }
+    return { ok: true, satisfied: true, taskId: node.id, action: { action: 'done' } };
+  }
+
   dropGold(level, kind) {
     if (kind !== 'dust') return 0;
     const drop = CONFIG.drops[level];

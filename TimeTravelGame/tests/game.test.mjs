@@ -692,6 +692,112 @@ test('母体倍数：4-6 卷最高 x4；能量>150 出现 x8；能量<=150 回�
   assert.equal(g3.currentMultiplier(), 2, 'x8 不持久化，重载后回落至当前卷上限');
 });
 
+function setSingleTask(game, items) {
+  const task = { id: 'hint-task', text: '提示测试任务', gold: 5, items };
+  game.state.loops[1].tasks = [task];
+  return task;
+}
+
+test('任务提示：已满足则停止；缺少对应部件则提示母体产出', () => {
+  const game = newGame();
+  game.state.cells = buildFullCleanCells();
+  game.state.cells[cellIndex(4, 3)] = { kind: 'dust', level: 1, mother: true };
+  setSingleTask(game, [{ kind: 'dust', level: 1, count: 1 }]);
+
+  let hint = game.taskHint('hint-task');
+  assert.equal(hint.ok, true);
+  assert.equal(hint.satisfied, false);
+  assert.equal(hint.action.action, 'produce');
+  assert.equal(hint.action.kind, 'dust');
+  assert.equal(hint.action.level, 1);
+  assert.equal(hint.action.cells.length, 1);
+  assert.equal(hint.action.cells[0].r, 4);
+  assert.equal(hint.action.cells[0].c, 3);
+
+  put(game, 'dust', 1);
+  hint = game.taskHint('hint-task');
+  assert.equal(hint.satisfied, true);
+  assert.equal(hint.action.action, 'done');
+  assert.equal(game.taskHint('nope').ok, false);
+});
+
+test('任务提示：存在需要合并的子部件则高亮合并对；已满足的部件会被预留', () => {
+  const game = newGame();
+  game.state.cells = buildFullCleanCells();
+  game.state.cells[cellIndex(4, 3)] = { kind: 'dust', level: 1, mother: true };
+  setSingleTask(game, [{ kind: 'dust', level: 2, count: 1 }]);
+
+  let hint = game.taskHint('hint-task');
+  assert.equal(hint.action.action, 'produce', '无子件时先提示母体');
+
+  const a = put(game, 'dust', 1);
+  const b = put(game, 'dust', 1);
+  hint = game.taskHint('hint-task');
+  assert.equal(hint.action.action, 'merge');
+  assert.equal(hint.action.via, 'same');
+  assert.equal(hint.action.out.kind, 'dust');
+  assert.equal(hint.action.out.level, 2);
+  const keys = hint.action.cells.map((p) => `${p.r},${p.c}`).sort();
+  assert.deepEqual(keys, [`${a.r},${a.c}`, `${b.r},${b.c}`].sort());
+
+  // 只有一个低一级子件：还需再产出一个 → 提示母体
+  game.state.cells[cellIndex(b.r, b.c)] = null;
+  hint = game.taskHint('hint-task');
+  assert.equal(hint.action.action, 'produce');
+
+  // 组合订单预留：单细胞先满足第一个需求，线虫还需再产出一个单细胞
+  const game2 = newGame();
+  game2.state.cells = buildFullCleanCells();
+  game2.state.cells[cellIndex(2, 1)] = { kind: 'cell', level: 1, mother: true };
+  game2.state.cells[cellIndex(4, 3)] = { kind: 'nerve', level: 1, mother: true };
+  setSingleTask(game2, [
+    { kind: 'cell', level: 1, count: 1 },
+    { kind: 'worm', level: 1, count: 1 },
+  ]);
+  put(game2, 'cell', 1);
+  put(game2, 'nerve', 1);
+  hint = game2.taskHint('hint-task');
+  assert.equal(hint.action.action, 'produce');
+  assert.equal(hint.action.kind, 'cell');
+});
+
+test('任务提示：配方合并高亮两个子件；倍数与所需等级不符时提示切换倍数', () => {
+  const game = newGame();
+  game.state.cells = buildFullCleanCells();
+  game.state.cells[cellIndex(2, 1)] = { kind: 'cell', level: 1, mother: true };
+  game.state.cells[cellIndex(4, 3)] = { kind: 'nerve', level: 1, mother: true };
+  setSingleTask(game, [{ kind: 'worm', level: 1, count: 1 }]);
+
+  let hint = game.taskHint('hint-task');
+  assert.equal(hint.action.action, 'produce');
+  assert.ok(['cell', 'nerve'].includes(hint.action.kind));
+
+  const c = put(game, 'cell', 1);
+  const n = put(game, 'nerve', 1);
+  hint = game.taskHint('hint-task');
+  assert.equal(hint.action.action, 'merge');
+  assert.equal(hint.action.via, 'recipe');
+  assert.equal(hint.action.out.kind, 'worm');
+  const keys = hint.action.cells.map((p) => `${p.r},${p.c}`).sort();
+  assert.deepEqual(keys, [`${c.r},${c.c}`, `${n.r},${n.c}`].sort());
+
+  // 倍数 x2 时任务需要 Lv1：提示切换倍数
+  const game2 = newGame();
+  game2.state.cells = buildFullCleanCells();
+  game2.state.cells[cellIndex(4, 3)] = { kind: 'dust', level: 1, mother: true };
+  game2.state.multiplier = 2;
+  setSingleTask(game2, [{ kind: 'dust', level: 1, count: 1 }]);
+  const hint2 = game2.taskHint('hint-task');
+  assert.equal(hint2.action.action, 'multiplier');
+  assert.equal(hint2.action.targetMultiplier, 1);
+
+  // 倍数 x2 时任务需要 Lv2：直接提示母体产出 Lv2
+  setSingleTask(game2, [{ kind: 'dust', level: 2, count: 1 }]);
+  const hint3 = game2.taskHint('hint-task');
+  assert.equal(hint3.action.action, 'produce');
+  assert.equal(hint3.action.level, 2);
+});
+
 function buildFullCleanCells() {
   return new Array(COLS * ROWS).fill(null);
 }
