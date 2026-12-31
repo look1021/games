@@ -1077,6 +1077,35 @@ button {
 
 .info-btn:active { transform: translateY(1px); }
 
+.panel-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.multi-btn {
+  height: 30px;
+  min-width: 46px;
+  padding: 0 10px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, rgba(120, 205, 255, 0.22), rgba(80, 150, 255, 0.1));
+  border: 1px solid rgba(120, 200, 255, 0.55);
+  color: #cfe9ff;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.5px;
+  white-space: nowrap;
+  box-shadow: 0 4px 12px rgba(50, 130, 220, 0.2);
+}
+
+.multi-btn.on {
+  background: linear-gradient(180deg, rgba(140, 235, 255, 0.42), rgba(80, 170, 255, 0.2));
+  border-color: rgba(150, 230, 255, 0.85);
+  color: #ffffff;
+}
+
+.multi-btn:active { transform: translateY(1px); }
+
 /* ---------- Views ---------- */
 #viewArea {
   position: relative;

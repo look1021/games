@@ -34,6 +34,12 @@ export const CONFIG = {
     6: { chance: 1, amount: 8 },
   },
   loop: { size: 12, rewardMin: 2, rewardMax: 4 },
+  multiplier: {
+    options: [1, 2, 4, 8],
+    volumeCapLow: 2,
+    volumeCapHigh: 4,
+    highEnergy: 150,
+  },
   warehouse: { initial: 4, step: 2, max: 24, costBase: 8, costStep: 4 },
   saveKey: 'lumenv30.save.v1',
   legacySaveKey: 'lumenv22.prototype.v1',
@@ -52,6 +58,31 @@ export function productionFor(level) {
 export function upgradeCostFor(level) {
   const lv = Math.max(1, Math.min(CONFIG.level.max, Math.floor(Number(level) || 1)));
   return CONFIG.level.upgradeCostBase * lv;
+}
+
+export function maxMotherMultiplier(volume, energy) {
+  const vol = Math.max(1, Math.floor(Number(volume) || 1));
+  const base = vol <= 3 ? CONFIG.multiplier.volumeCapLow : CONFIG.multiplier.volumeCapHigh;
+  return Number(energy) > CONFIG.multiplier.highEnergy ? CONFIG.multiplier.options[3] : base;
+}
+
+export function motherMultiplierOptions(volume, energy) {
+  const cap = maxMotherMultiplier(volume, energy);
+  return CONFIG.multiplier.options.filter((m) => m <= cap);
+}
+
+export function clampMotherMultiplier(value, volume, energy, opts = {}) {
+  const vol = Math.max(1, Math.floor(Number(volume) || 1));
+  let cap = maxMotherMultiplier(vol, energy);
+  if (opts && opts.restore) {
+    const persistCap = vol <= 3 ? CONFIG.multiplier.volumeCapLow : CONFIG.multiplier.volumeCapHigh;
+    cap = Math.min(cap, persistCap);
+  }
+  const options = CONFIG.multiplier.options.filter((m) => m <= cap);
+  const n = Math.floor(Number(value) || 1);
+  let best = options[0] || 1;
+  for (const m of options) if (m <= n) best = m;
+  return best;
 }
 
 export function warehouseExpandCost(slots) {

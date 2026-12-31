@@ -14,7 +14,7 @@ import {
   findRecipe,
 } from '../src/engine.js';
 import { createMemoryStorageAdapter } from '../src/storage.js';
-import { CONFIG } from '../src/config.js';
+import { CONFIG, clampMotherMultiplier } from '../src/config.js';
 
 function newGame(initialRaw = null, random = () => 0) {
   let t = 1_700_000_000_000;
@@ -78,21 +78,35 @@ test('初始状态：每卷 12 个任务、仓库为空、第一卷有 30 冰冻
   assert.equal(mothers[0].kind, 'dust');
 });
 
-test('母体交互：点击直接产出子件；长按选中后点同级母体可合并升级且等级上限受限', () => {
+test('母体交互：首次点击选中，再点产出子件；选中后点同级同类母体合并升级且受等级上限限制', () => {
   const game = newGame();
-  // 第一卷母体位于 (4,3)：单击直接产出，只消耗 1 点能量
+  // 第一卷母体位于 (4,3)：第一次点击仅选中，不扣能量、不产出
   let res = game.clickCell(4, 3);
+  assert.equal(res.ok, true);
+  assert.equal(res.kind, 'selectMother');
+  assert.deepEqual(game.selected, { r: 4, c: 3 });
+  assert.equal(game.state.energy, 30);
+  assert.equal(res.outputs, undefined);
+  const dustBefore = game.state.cells.filter(
+    (c) => c && !c.mother && c.kind === 'dust' && c.level === 1,
+  ).length;
+  assert.equal(dustBefore, 0);
+
+  // 再次点击已选中的母体：产出 1 个子件，消耗 1 点能量
+  res = game.clickCell(4, 3);
   assert.equal(res.ok, true);
   assert.equal(game.state.energy, 29);
   assert.equal(res.outputs.length, 1);
+  assert.equal(res.cost, 1);
+  assert.equal(game.selected, null);
   assert.equal(game.state.cells[cellIndex(4, 3)].mother, true);
   const dusts = game.state.cells.filter((c) => c && !c.mother && c.kind === 'dust' && c.level === 1);
   assert.equal(dusts.length, 1);
 
-  // 长按选中后点同级同类母体，合并升级为 Lv2（落在被点的母体格）
+  // 选中后点同级同类母体，合并升级为 Lv2（落在被点的母体格）
   game.state.cells[cellIndex(4, 2)] = { kind: 'dust', level: 1, mother: true };
   game.selected = null;
-  const sel = game.clickCell(4, 3, { select: true });
+  const sel = game.clickCell(4, 3);
   assert.equal(sel.ok, true);
   assert.equal(sel.kind, 'selectMother');
   assert.deepEqual(game.selected, { r: 4, c: 3 });
@@ -104,8 +118,10 @@ test('母体交互：点击直接产出子件；长按选中后点同级母体�
   assert.equal(game.state.cells[cellIndex(4, 2)].mother, true);
   assert.equal(game.state.cells[cellIndex(4, 3)], null);
 
-  // Lv2 母体：单次点击产出 Lv1 + Lv2 两个子件
+  // Lv2 母体：先点击选中，再点产出 Lv1 + Lv2 两个子件
   const before = game.state.cells.filter((c) => c && !c.mother && c.kind === 'dust').length;
+  const sel2 = game.clickCell(4, 2);
+  assert.equal(sel2.kind, 'selectMother');
   const prod = game.clickCell(4, 2);
   assert.equal(prod.ok, true);
   assert.equal(prod.outputs.length, 2);
@@ -117,7 +133,7 @@ test('母体交互：点击直接产出子件；长按选中后点同级母体�
   game.state.cells[cellIndex(4, 2)] = { kind: 'dust', level: 3, mother: true };
   game.state.cells[cellIndex(4, 4)] = { kind: 'dust', level: 3, mother: true };
   game.selected = null;
-  game.clickCell(4, 2, { select: true });
+  game.clickCell(4, 2);
   const capped = game.clickCell(4, 4);
   assert.equal(capped.ok, false);
   assert.equal(capped.reason, 'maxLevel');
@@ -276,6 +292,8 @@ test('棋盘满时奖励进入小仓库；仓库可堆叠、满仓折算金币�
   const mother = game2.state.cells.findIndex((c) => c && c.mother);
   const mr = Math.floor(mother / COLS);
   const mc = mother % COLS;
+  const sel = game2.clickCell(mr, mc);
+  assert.equal(sel.kind, 'selectMother');
   const prod = game2.clickCell(mr, mc);
   assert.equal(prod.ok, true);
   assert.equal(prod.outputs.length, 1);
@@ -454,7 +472,8 @@ test('图鉴：初始解锁碎石子母体，产出/合成/母体升级后逐级
   assert.equal(dust().levels[0].unlocked, false, '未产出的子件不应解锁');
   assert.equal(view.got, 1);
 
-  // 母体单次点击产出碎石子 Lv1
+  // 母体先选中再点击产出碎石子 Lv1
+  game.clickCell(4, 3);
   game.clickCell(4, 3);
   assert.equal(dust().levels[0].unlocked, true);
 
@@ -470,7 +489,7 @@ test('图鉴：初始解锁碎石子母体，产出/合成/母体升级后逐级
   // 母体合并升级 → 解锁母体 Lv2
   game.state.cells[cellIndex(4, 2)] = { kind: 'dust', level: 1, mother: true };
   game.selected = null;
-  game.clickCell(4, 3, { select: true });
+  game.clickCell(4, 3);
   const motherMerge = game.clickCell(4, 2);
   assert.equal(motherMerge.kind, 'motherMerge');
   assert.equal(dust().mothers[1].unlocked, true);
@@ -506,9 +525,12 @@ test('回归：冰冻格解冻、能量不足、升级解锁第二卷、第二�
   assert.equal(game.state.cells[cellIndex(0, 0)].kind, 'dust');
   assert.equal(game.state.cells[cellIndex(0, 0)].level, 2);
 
-  // 能量不足：母体单击直接产出失败并弹出补能窗
+  // 能量不足：母体选中后再次点击产出失败并弹出补能窗
   game.state.energy = 0;
   game.selected = null;
+  const selMother = game.clickCell(4, 3);
+  assert.equal(selMother.ok, true);
+  assert.equal(selMother.kind, 'selectMother');
   const noEnergy = game.clickCell(4, 3);
   assert.equal(noEnergy.ok, false);
   assert.equal(noEnergy.reason, 'noEnergy');
@@ -533,3 +555,117 @@ test('回归：冰冻格解冻、能量不足、升级解锁第二卷、第二�
   assert.equal(tl.nodes.length, CONFIG.loop.size);
   assert.ok(tl.nodes.every((n) => n.items.length >= 1));
 });
+
+test('母体倍数：1-3 卷最高 x2，点击按钮循环切换并同步能量消耗与产出份数', () => {
+  const game = newGame();
+  assert.equal(game.currentMultiplier(), 1);
+  assert.equal(game.multiplierMax(), 2);
+  assert.deepEqual(game.availableMultipliers(), [1, 2]);
+
+  let res = game.cycleMultiplier();
+  assert.equal(res.ok, true);
+  assert.equal(res.multiplier, 2);
+  assert.equal(game.currentMultiplier(), 2);
+  res = game.cycleMultiplier();
+  assert.equal(res.multiplier, 1);
+
+  // x2 产出：能量 -2，产出 2 份碎石子 Lv1
+  game.cycleMultiplier();
+  assert.equal(game.currentMultiplier(), 2);
+  const sel = game.clickCell(4, 3);
+  assert.equal(sel.kind, 'selectMother');
+  const prod = game.clickCell(4, 3);
+  assert.equal(prod.ok, true);
+  assert.equal(prod.cost, 2);
+  assert.equal(game.state.energy, 28);
+  assert.equal(prod.outputs.length, 2);
+  const dusts = game.state.cells.filter(
+    (c) => c && !c.mother && c.kind === 'dust' && c.level === 1,
+  );
+  assert.equal(dusts.length, 2);
+
+  // 能量不足当前倍数：不扣能量、返回 noEnergy
+  game.state.energy = 1;
+  game.selected = null;
+  game.clickCell(4, 3);
+  const fail = game.clickCell(4, 3);
+  assert.equal(fail.ok, false);
+  assert.equal(fail.reason, 'noEnergy');
+  assert.equal(game.state.energy, 1);
+  assert.equal(fail.cost, 2);
+});
+
+test('母体倍数：4-6 卷最高 x4；能量>150 出现 x8；能量<=150 回落 x4；退出再进入恢复最高 x4', () => {
+  // 纯规则函数校验 4-6 卷与持久化回落
+  assert.equal(clampMotherMultiplier(8, 4, 200, { restore: true }), 4);
+  assert.equal(clampMotherMultiplier(8, 4, 200), 8);
+  assert.equal(clampMotherMultiplier(8, 4, 150), 4);
+  assert.equal(clampMotherMultiplier(8, 6, 151, { restore: true }), 4);
+  assert.equal(clampMotherMultiplier(4, 3, 151), 4);
+  assert.equal(clampMotherMultiplier(4, 3, 150), 2);
+
+  const game = newGame();
+  // 当前仅开放 1-2 卷，直接以卷号 4 校验规则
+  game.state.volume = 4;
+  game.state.energy = 100;
+  game.state.multiplier = 1;
+  assert.equal(game.multiplierMax(), 4);
+  assert.deepEqual(game.availableMultipliers(), [1, 2, 4]);
+  assert.equal(game.cycleMultiplier().multiplier, 2);
+  assert.equal(game.cycleMultiplier().multiplier, 4);
+  assert.equal(game.cycleMultiplier().multiplier, 1);
+
+  // 能量 149/150 不出现 x8
+  game.state.energy = 150;
+  assert.equal(game.multiplierMax(), 4);
+  assert.equal(game.cycleMultiplier().multiplier, 2);
+
+  // 能量超过 150：出现 x8
+  game.state.energy = 151;
+  assert.equal(game.multiplierMax(), 8);
+  assert.deepEqual(game.availableMultipliers(), [1, 2, 4, 8]);
+  game.state.multiplier = 4;
+  assert.equal(game.cycleMultiplier().multiplier, 8);
+  assert.equal(game.currentMultiplier(), 8);
+
+  // x8 产出：消耗 8 能量、产出 8 份；能量回落至 150 以下后自动回落到 x4
+  game.state.cells = buildFullCleanCells();
+  game.state.cells[cellIndex(4, 3)] = { kind: 'dust', level: 1, mother: true };
+  game.selected = null;
+  game.clickCell(4, 3);
+  const prod = game.clickCell(4, 3);
+  assert.equal(prod.ok, true);
+  assert.equal(prod.cost, 8);
+  assert.equal(game.state.energy, 143);
+  assert.equal(prod.outputs.length, 8);
+  assert.equal(game.currentMultiplier(), 4);
+  assert.ok(prod.events.some((ev) => ev.type === 'toast' && ev.text.includes('回落为 x4')));
+
+  // 能量 <=150 时切换倍数不会出现 x8（4 → 1）
+  game.state.multiplier = 4;
+  assert.equal(game.cycleMultiplier().multiplier, 1);
+
+  // 保存 x8 后重新加载：不保留 x8，回落至卷上限（当前卷 1 为 x2）
+  let raw = null;
+  const storage = {
+    read: () => raw,
+    write: (v) => {
+      raw = String(v);
+    },
+  };
+  let t = 1_700_000_000_000;
+  const now = () => t;
+  const g1 = new Game({ storage, now, random: () => 0 });
+  g1.state.multiplier = 2;
+  g1.save();
+  const g2 = new Game({ storage, now, random: () => 0 });
+  assert.equal(g2.currentMultiplier(), 2, 'x2 在 1-3 卷内重载后保留');
+  g1.state.multiplier = 8;
+  g1.save();
+  const g3 = new Game({ storage, now, random: () => 0 });
+  assert.equal(g3.currentMultiplier(), 2, 'x8 不持久化，重载后回落至当前卷上限');
+});
+
+function buildFullCleanCells() {
+  return new Array(COLS * ROWS).fill(null);
+}

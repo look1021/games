@@ -6,6 +6,9 @@ import {
   productionFor,
   upgradeCostFor,
   warehouseExpandCost,
+  maxMotherMultiplier,
+  motherMultiplierOptions,
+  clampMotherMultiplier,
 } from './config.js';
 import {
   ROWS_V1,
@@ -53,6 +56,9 @@ export {
   productionFor,
   upgradeCostFor,
   warehouseExpandCost,
+  maxMotherMultiplier,
+  motherMultiplierOptions,
+  clampMotherMultiplier,
   itemName,
   itemIcon,
   maxLevelOf,
@@ -119,6 +125,7 @@ export function createInitialState(now = Date.now()) {
     level: CONFIG.initial.level,
     lastEnergyAt: now,
     firstBuyUsed: false,
+    multiplier: 1,
     maxLevel: 0,
     wtUnlocked: false,
     cells: buildVolume(1),
@@ -422,6 +429,8 @@ function normalizeState(parsed, nowMs) {
     level,
     lastEnergyAt,
     firstBuyUsed: Boolean(parsed.firstBuyUsed),
+    // 退出再进入（重新加载）不保留 x8，最高恢复至 x4 / 当前卷上限
+    multiplier: clampMotherMultiplier(parsed.multiplier, volume, energy, { restore: true }),
     maxLevel,
     wtUnlocked,
     cells,
@@ -1040,29 +1049,69 @@ export class Game {
     return drop.amount;
   }
 
+  // ---------- 母体产出倍数 ----------
+  multiplierMax() {
+    return maxMotherMultiplier(this.state.volume, this.state.energy);
+  }
+
+  availableMultipliers() {
+    return motherMultiplierOptions(this.state.volume, this.state.energy);
+  }
+
+  currentMultiplier() {
+    const m = clampMotherMultiplier(this.state.multiplier, this.state.volume, this.state.energy);
+    if (this.state.multiplier !== m) this.state.multiplier = m;
+    return m;
+  }
+
+  cycleMultiplier() {
+    const options = this.availableMultipliers();
+    const cur = this.currentMultiplier();
+    const idx = options.indexOf(cur);
+    const next = options[(idx + 1) % options.length];
+    this.state.multiplier = next;
+    this.save();
+    return {
+      ok: true,
+      multiplier: next,
+      prev: cur,
+      options,
+      events: [
+        this.toast(`母体产出倍数 x${next}：每次消耗 ${next} 点能量，产出 ${next} 份`, 1800),
+      ],
+    };
+  }
+
   tapMother(r, c) {
     if (!isValidCell(r, c)) return { ok: false, reason: 'invalid', events: [] };
     const cell = this.state.cells[cellIndex(r, c)];
     if (!cell || !cell.mother) return { ok: false, reason: 'notMother', events: [] };
 
-    if (this.state.energy <= 0) {
-      return {
-        ok: false,
-        reason: 'noEnergy',
-        events: [
-          { type: 'toast', text: '能量不足，用宝石补充能量吧' },
-          { type: 'modal', modal: 'modalEnergy' },
-        ],
-      };
+    const mult = this.currentMultiplier();
+    if (this.state.energy < mult) {
+      const events = [
+        this.toast(
+          this.state.energy <= 0
+            ? '能量不足，用宝石补充能量吧'
+            : `能量不足：当前 x${mult} 需要 ${mult} 点能量，可切换倍数或补充能量`,
+        ),
+      ];
+      if (this.state.energy <= 0) events.push({ type: 'modal', modal: 'modalEnergy' });
+      return { ok: false, reason: 'noEnergy', cost: mult, events };
     }
 
     // 母体等级越高：除基础 Lv1 子件外，额外产出与母体同级的子件；世界树等级提高额外产出数量
-    const outputs = [{ kind: cell.kind, level: 1 }];
+    const baseOutputs = [{ kind: cell.kind, level: 1 }];
     if (cell.level >= 2) {
-      outputs.push({ kind: cell.kind, level: Math.min(maxLevelOf(cell.kind), cell.level) });
+      baseOutputs.push({ kind: cell.kind, level: Math.min(maxLevelOf(cell.kind), cell.level) });
     }
     const bonus = Math.max(0, productionFor(this.state.level) - 1);
-    for (let i = 0; i < bonus; i += 1) outputs.push({ kind: cell.kind, level: 1 });
+    for (let i = 0; i < bonus; i += 1) baseOutputs.push({ kind: cell.kind, level: 1 });
+    // 倍数：能量消耗与产出份数同步乘以倍数
+    const outputs = [];
+    for (let i = 0; i < mult; i += 1) {
+      for (const out of baseOutputs) outputs.push({ ...out });
+    }
 
     const hasEmpty = this.state.cells.some((item) => item === null);
     if (!hasEmpty && this.warehouseCount() >= this.warehouseCapacity()) {
@@ -1073,7 +1122,7 @@ export class Game {
       };
     }
 
-    this.state.energy -= 1;
+    this.state.energy -= mult;
     const placements = [];
     const events = [];
     for (const out of outputs) {
@@ -1082,6 +1131,11 @@ export class Game {
       if (placed.where === 'gold') {
         events.push(this.toast(`小仓库已满，「${itemName(out.kind, out.level)}」折算 +${placed.gold} 金币`, 1800));
       }
+    }
+    // 能量消耗后若不满足 x8 条件（能量 <=150），自动回落到当前可用最高倍数
+    const afterMult = this.currentMultiplier();
+    if (afterMult !== mult) {
+      events.push(this.toast(`能量已不高于 150，母体倍数回落为 x${afterMult}`, 2000));
     }
     const primary = placements[0];
     this.save();
@@ -1092,26 +1146,19 @@ export class Game {
           ? { r: Math.floor(primary.index / COLS), c: primary.index % COLS }
           : null,
       item: { kind: primary.kind, level: primary.level },
+      cost: mult,
+      multiplier: mult,
       outputs: placements,
       events,
     };
   }
 
-  // 母体交互：点击直接产出；长按（opts.select）选中后，再点同级同类母体合并升级
-  clickMother(r, c, cell, opts = {}) {
+  // 母体交互：首次点击选中，再点已选中的母体产出；选中后点同级同类母体合并升级
+  clickMother(r, c, cell) {
     const idx = cellIndex(r, c);
-    if (opts && opts.select) {
-      if (this.selected && this.selected.r === r && this.selected.c === c) {
-        this.selected = null;
-        return { ok: true, kind: 'deselect', events: [] };
-      }
-      this.selected = { r, c };
-      return {
-        ok: true,
-        kind: 'selectMother',
-        selected: { r, c },
-        events: [],
-      };
+    if (this.selected && this.selected.r === r && this.selected.c === c) {
+      this.selected = null;
+      return this.tapMother(r, c);
     }
     if (this.selected) {
       const sIdx = cellIndex(this.selected.r, this.selected.c);
@@ -1142,8 +1189,13 @@ export class Game {
         };
       }
     }
-    this.selected = null;
-    return this.tapMother(r, c);
+    this.selected = { r, c };
+    return {
+      ok: true,
+      kind: 'selectMother',
+      selected: { r, c },
+      events: [],
+    };
   }
 
   clickCell(r, c, opts = {}) {
@@ -1354,8 +1406,19 @@ export class Game {
     }
     this.state.volume = volume;
     this.selected = null;
+    this.state.multiplier = clampMotherMultiplier(
+      this.state.multiplier,
+      this.state.volume,
+      this.state.energy,
+    );
     this.save();
-    return { ok: true, kind: 'switch', volume, events: [] };
+    return {
+      ok: true,
+      kind: 'switch',
+      volume,
+      multiplier: this.state.multiplier,
+      events: [],
+    };
   }
 
   topUp(cost) {

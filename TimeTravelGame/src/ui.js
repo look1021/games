@@ -168,7 +168,19 @@ export function initUI(game) {
   }
 
   // ---------- top / volume / panel ----------
+  function renderMultiButton() {
+    const btn = $('btnMulti');
+    if (!btn) return;
+    const m = game.currentMultiplier();
+    const max = game.multiplierMax();
+    btn.textContent = `x${m}`;
+    btn.classList.toggle('on', m > 1);
+    btn.title = `母体产出倍数 x${m}（每次消耗 ${m} 能量；点击切换，当前最高 x${max}）`;
+    btn.setAttribute('aria-label', `母体产出倍数 x${m}，点击切换`);
+  }
+
   function renderTop() {
+    renderMultiButton();
     const s = game.state;
     $('goldVal').textContent = s.gold;
     $('energyVal').textContent = s.energy;
@@ -315,9 +327,10 @@ export function initUI(game) {
     }
     if (cell.mother) {
       const max = motherMaxLevelOf(cell.kind);
-      const segs = [`点击产出「${itemName(cell.kind, 1)} Lv.1」`];
+      const mult = game.currentMultiplier();
+      const segs = [`再点产出「${itemName(cell.kind, 1)} Lv.1」${mult > 1 ? ` ×${mult}` : ''}`];
       if (cell.level >= 2) segs.push(`额外产出「${itemName(cell.kind, cell.level)} Lv.${cell.level}」`);
-      if (cell.level < max) segs.push(`长按选中后点同级同类母体可合并升级为「${motherName(cell.kind, cell.level + 1)}」`);
+      if (cell.level < max) segs.push(`同级同类母体可合并升级为「${motherName(cell.kind, cell.level + 1)}」`);
       else segs.push('已达母体最高级');
       return {
         icon: motherIcon(cell.kind, cell.level),
@@ -840,57 +853,10 @@ export function initUI(game) {
   }
 
   // ---------- events ----------
-  // 母体长按选中（用于合并升级）；普通点击直接产出子件
-  let motherPress = null;
-  let suppressBoardClick = false;
-  board.addEventListener('pointerdown', (e) => {
-    const btn = e.target.closest('.cell');
-    if (!btn) return;
-    const r = Number(btn.dataset.r);
-    const c = Number(btn.dataset.c);
-    const cell = game.state.cells[cellIndex(r, c)];
-    if (!cell || !cell.mother) return;
-    if (motherPress && motherPress.timer) clearTimeout(motherPress.timer);
-    motherPress = {
-      x: e.clientX,
-      y: e.clientY,
-      timer: setTimeout(() => {
-        motherPress = null;
-        suppressBoardClick = true;
-        setTimeout(() => {
-          suppressBoardClick = false;
-        }, 500);
-        const res = game.clickCell(r, c, { select: true });
-        if (res && res.kind === 'selectMother') {
-          focused = { r, c };
-          showToast('已选中母体：再点同级同类母体合并升级', 2200);
-        }
-        processEvents((res && res.events) || []);
-        renderAll();
-      }, 420),
-    };
-  });
-  const cancelMotherPress = (e) => {
-    if (!motherPress) return;
-    if (e && e.type === 'pointermove') {
-      const dx = e.clientX - motherPress.x;
-      const dy = e.clientY - motherPress.y;
-      if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return;
-    }
-    clearTimeout(motherPress.timer);
-    motherPress = null;
-  };
-  board.addEventListener('pointerup', cancelMotherPress);
-  board.addEventListener('pointercancel', cancelMotherPress);
-  board.addEventListener('pointerleave', cancelMotherPress);
-  board.addEventListener('pointermove', cancelMotherPress);
+  // 母体两段式点击：首次点击选中，再点已选中的母体产出；选中后点同级同类母体合并升级
   board.addEventListener('contextmenu', (e) => e.preventDefault());
 
   board.addEventListener('click', (e) => {
-    if (suppressBoardClick) {
-      suppressBoardClick = false;
-      return;
-    }
     const btn = e.target.closest('.cell');
     if (!btn) return;
     const r = Number(btn.dataset.r);
@@ -905,9 +871,9 @@ export function initUI(game) {
       focused = { r, c };
     }
     processEvents(res.events || []);
-    if (wasMother && res && res.ok && res.outputs && !motherHintShown) {
+    if (wasMother && res && res.ok && res.kind === 'selectMother' && !motherHintShown) {
       motherHintShown = true;
-      showToast('母体点击直接产出；长按母体可选中，再点同级母体合并升级', 2600);
+      showToast('母体已选中：再点一次产出；点同级同类母体可合并升级', 2600);
     }
     renderAll();
   });
@@ -1087,6 +1053,14 @@ export function initUI(game) {
   $('btnGem').addEventListener('click', () => openModal('modalShop'));
   $('btnShop').addEventListener('click', () => openModal('modalShop'));
   $('lvTag').addEventListener('click', () => openModal('modalUpgrade'));
+  const btnMulti = $('btnMulti');
+  if (btnMulti) {
+    btnMulti.addEventListener('click', () => {
+      const res = game.cycleMultiplier();
+      processEvents((res && res.events) || []);
+      renderAll();
+    });
+  }
   $('btnInfo').addEventListener('click', () => openModal('modalInfo'));
   $('btnInfoBig').addEventListener('click', () => openModal('modalInfo'));
   $('btnTree').addEventListener('click', () => openModal('modalTree'));
