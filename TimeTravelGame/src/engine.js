@@ -1049,7 +1049,7 @@ export class Game {
     return drop.amount;
   }
 
-  // ---------- 母体产出倍数 ----------
+  // ---------- 母体产出倍数（倍数 = 产出子件的等级） ----------
   multiplierMax() {
     return maxMotherMultiplier(this.state.volume, this.state.energy);
   }
@@ -1077,9 +1077,18 @@ export class Game {
       prev: cur,
       options,
       events: [
-        this.toast(`母体产出倍数 x${next}：每次消耗 ${next} 点能量，产出 ${next} 份`, 1800),
+        this.toast(
+          `母体产出倍数 x${next}：每次消耗 ${next} 点能量，产出 Lv.${next} 子件（不超过该链最高级）`,
+          2000,
+        ),
       ],
     };
+  }
+
+  // 倍数决定产出的子件等级（不超过该链最高级）；每次点击只产出 1 个子件
+  producedLevelFor(kind) {
+    const mult = this.currentMultiplier();
+    return Math.max(1, Math.min(maxLevelOf(kind), mult));
   }
 
   tapMother(r, c) {
@@ -1100,18 +1109,10 @@ export class Game {
       return { ok: false, reason: 'noEnergy', cost: mult, events };
     }
 
-    // 母体等级越高：除基础 Lv1 子件外，额外产出与母体同级的子件；世界树等级提高额外产出数量
-    const baseOutputs = [{ kind: cell.kind, level: 1 }];
-    if (cell.level >= 2) {
-      baseOutputs.push({ kind: cell.kind, level: Math.min(maxLevelOf(cell.kind), cell.level) });
-    }
-    const bonus = Math.max(0, productionFor(this.state.level) - 1);
-    for (let i = 0; i < bonus; i += 1) baseOutputs.push({ kind: cell.kind, level: 1 });
-    // 倍数：能量消耗与产出份数同步乘以倍数
-    const outputs = [];
-    for (let i = 0; i < mult; i += 1) {
-      for (const out of baseOutputs) outputs.push({ ...out });
-    }
+    // 倍数 = 产出子件的等级，每次点击只产出 1 个子件
+    const chainMax = maxLevelOf(cell.kind);
+    const outLevel = Math.max(1, Math.min(chainMax, mult));
+    const outputs = [{ kind: cell.kind, level: outLevel }];
 
     const hasEmpty = this.state.cells.some((item) => item === null);
     if (!hasEmpty && this.warehouseCount() >= this.warehouseCapacity()) {
@@ -1125,6 +1126,11 @@ export class Game {
     this.state.energy -= mult;
     const placements = [];
     const events = [];
+    if (outLevel < mult) {
+      events.push(
+        this.toast(`「${itemName(cell.kind, 1)}」链最高 Lv.${chainMax}，本次按 Lv.${outLevel} 产出`, 2000),
+      );
+    }
     for (const out of outputs) {
       const placed = this.grantItem(out);
       placements.push({ ...out, ...placed });
@@ -1153,11 +1159,10 @@ export class Game {
     };
   }
 
-  // 母体交互：首次点击选中，再点已选中的母体产出；选中后点同级同类母体合并升级
+  // 母体交互：首次点击选中，之后每次点击都产出；选中保持，切换点其它部件时丢失选中；选中后点同级同类母体合并升级
   clickMother(r, c, cell) {
     const idx = cellIndex(r, c);
     if (this.selected && this.selected.r === r && this.selected.c === c) {
-      this.selected = null;
       return this.tapMother(r, c);
     }
     if (this.selected) {

@@ -78,7 +78,7 @@ test('初始状态：每卷 12 个任务、仓库为空、第一卷有 30 冰冻
   assert.equal(mothers[0].kind, 'dust');
 });
 
-test('母体交互：首次点击选中，再点产出子件；选中后点同级同类母体合并升级且受等级上限限制', () => {
+test('母体交互：首次点击选中，之后每次点击产出 1 个子件且保持选中；切换其它部件取消选中；点同级同类母体合并升级', () => {
   const game = newGame();
   // 第一卷母体位于 (4,3)：第一次点击仅选中，不扣能量、不产出
   let res = game.clickCell(4, 3);
@@ -92,16 +92,32 @@ test('母体交互：首次点击选中，再点产出子件；选中后点同�
   ).length;
   assert.equal(dustBefore, 0);
 
-  // 再次点击已选中的母体：产出 1 个子件，消耗 1 点能量
+  // 再次点击已选中的母体：产出 1 个子件，消耗 1 点能量，选中状态保持
   res = game.clickCell(4, 3);
   assert.equal(res.ok, true);
   assert.equal(game.state.energy, 29);
   assert.equal(res.outputs.length, 1);
+  assert.equal(res.outputs[0].level, 1);
   assert.equal(res.cost, 1);
-  assert.equal(game.selected, null);
+  assert.deepEqual(game.selected, { r: 4, c: 3 });
   assert.equal(game.state.cells[cellIndex(4, 3)].mother, true);
+
+  // 后续再点同一母体：每次再产出 1 个子件，母体仍保持选中
+  res = game.clickCell(4, 3);
+  assert.equal(res.ok, true);
+  assert.equal(game.state.energy, 28);
+  assert.equal(res.outputs.length, 1);
+  assert.deepEqual(game.selected, { r: 4, c: 3 });
   const dusts = game.state.cells.filter((c) => c && !c.mother && c.kind === 'dust' && c.level === 1);
-  assert.equal(dusts.length, 1);
+  assert.equal(dusts.length, 2);
+
+  // 切换到其它部件：母体选中状态丢失，改为选中该部件
+  const childIdx = game.state.cells.findIndex((c) => c && !c.mother && c.kind === 'dust');
+  const childSlot = { r: Math.floor(childIdx / COLS), c: childIdx % COLS };
+  const childSel = game.clickCell(childSlot.r, childSlot.c);
+  assert.equal(childSel.ok, true);
+  assert.equal(childSel.kind, 'select');
+  assert.deepEqual(game.selected, childSlot);
 
   // 选中后点同级同类母体，合并升级为 Lv2（落在被点的母体格）
   game.state.cells[cellIndex(4, 2)] = { kind: 'dust', level: 1, mother: true };
@@ -118,16 +134,16 @@ test('母体交互：首次点击选中，再点产出子件；选中后点同�
   assert.equal(game.state.cells[cellIndex(4, 2)].mother, true);
   assert.equal(game.state.cells[cellIndex(4, 3)], null);
 
-  // Lv2 母体：先点击选中，再点产出 Lv1 + Lv2 两个子件
+  // Lv2 母体（倍数 x1）：先点击选中，再点每次仍只产出 1 个 Lv1 子件
   const before = game.state.cells.filter((c) => c && !c.mother && c.kind === 'dust').length;
   const sel2 = game.clickCell(4, 2);
   assert.equal(sel2.kind, 'selectMother');
   const prod = game.clickCell(4, 2);
   assert.equal(prod.ok, true);
-  assert.equal(prod.outputs.length, 2);
-  assert.ok(prod.outputs.some((o) => o.level === 2));
+  assert.equal(prod.outputs.length, 1);
+  assert.equal(prod.outputs[0].level, 1);
   const after = game.state.cells.filter((c) => c && !c.mother && c.kind === 'dust').length;
-  assert.equal(after, before + 2);
+  assert.equal(after, before + 1);
 
   // Lv3 封顶：两个 Lv3 母体合并失败
   game.state.cells[cellIndex(4, 2)] = { kind: 'dust', level: 3, mother: true };
@@ -556,7 +572,7 @@ test('回归：冰冻格解冻、能量不足、升级解锁第二卷、第二�
   assert.ok(tl.nodes.every((n) => n.items.length >= 1));
 });
 
-test('母体倍数：1-3 卷最高 x2，点击按钮循环切换并同步能量消耗与产出份数', () => {
+test('母体倍数：1-3 卷最高 x2，点击按钮循环切换；倍数决定产出子件等级并同步能量消耗', () => {
   const game = newGame();
   assert.equal(game.currentMultiplier(), 1);
   assert.equal(game.multiplierMax(), 2);
@@ -569,7 +585,7 @@ test('母体倍数：1-3 卷最高 x2，点击按钮循环切换并同步能量�
   res = game.cycleMultiplier();
   assert.equal(res.multiplier, 1);
 
-  // x2 产出：能量 -2，产出 2 份碎石子 Lv1
+  // x2 产出：能量 -2，产出 1 个碎石子 Lv2（等级 = 倍数，而不是 2 个 Lv1）
   game.cycleMultiplier();
   assert.equal(game.currentMultiplier(), 2);
   const sel = game.clickCell(4, 3);
@@ -578,11 +594,18 @@ test('母体倍数：1-3 卷最高 x2，点击按钮循环切换并同步能量�
   assert.equal(prod.ok, true);
   assert.equal(prod.cost, 2);
   assert.equal(game.state.energy, 28);
-  assert.equal(prod.outputs.length, 2);
+  assert.equal(prod.outputs.length, 1);
+  assert.equal(prod.outputs[0].kind, 'dust');
+  assert.equal(prod.outputs[0].level, 2);
+  assert.deepEqual(game.selected, { r: 4, c: 3 }, '产出后母体保持选中');
   const dusts = game.state.cells.filter(
     (c) => c && !c.mother && c.kind === 'dust' && c.level === 1,
   );
-  assert.equal(dusts.length, 2);
+  assert.equal(dusts.length, 0, '不应产出多个 Lv1 子件');
+  const dustLv2 = game.state.cells.filter(
+    (c) => c && !c.mother && c.kind === 'dust' && c.level === 2,
+  );
+  assert.equal(dustLv2.length, 1, '应产出 1 个 Lv2 子件');
 
   // 能量不足当前倍数：不扣能量、返回 noEnergy
   game.state.energy = 1;
@@ -628,7 +651,7 @@ test('母体倍数：4-6 卷最高 x4；能量>150 出现 x8；能量<=150 回�
   assert.equal(game.cycleMultiplier().multiplier, 8);
   assert.equal(game.currentMultiplier(), 8);
 
-  // x8 产出：消耗 8 能量、产出 8 份；能量回落至 150 以下后自动回落到 x4
+  // x8 产出：消耗 8 能量、产出 1 个等级封顶（碎石子链最高 Lv6）的子件；能量回落至 150 以下后自动回落到 x4
   game.state.cells = buildFullCleanCells();
   game.state.cells[cellIndex(4, 3)] = { kind: 'dust', level: 1, mother: true };
   game.selected = null;
@@ -637,9 +660,12 @@ test('母体倍数：4-6 卷最高 x4；能量>150 出现 x8；能量<=150 回�
   assert.equal(prod.ok, true);
   assert.equal(prod.cost, 8);
   assert.equal(game.state.energy, 143);
-  assert.equal(prod.outputs.length, 8);
+  assert.equal(prod.outputs.length, 1);
+  assert.equal(prod.outputs[0].level, 6);
   assert.equal(game.currentMultiplier(), 4);
   assert.ok(prod.events.some((ev) => ev.type === 'toast' && ev.text.includes('回落为 x4')));
+  assert.ok(prod.events.some((ev) => ev.type === 'toast' && ev.text.includes('最高 Lv.6')));
+  assert.deepEqual(game.selected, { r: 4, c: 3 });
 
   // 能量 <=150 时切换倍数不会出现 x8（4 → 1）
   game.state.multiplier = 4;

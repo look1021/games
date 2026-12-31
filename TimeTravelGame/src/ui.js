@@ -1,4 +1,4 @@
-import { CONFIG, maxEnergyFor, productionFor } from './config.js';
+import { CONFIG, maxEnergyFor } from './config.js';
 import {
   COLS,
   ROWS,
@@ -175,8 +175,8 @@ export function initUI(game) {
     const max = game.multiplierMax();
     btn.textContent = `x${m}`;
     btn.classList.toggle('on', m > 1);
-    btn.title = `母体产出倍数 x${m}（每次消耗 ${m} 能量；点击切换，当前最高 x${max}）`;
-    btn.setAttribute('aria-label', `母体产出倍数 x${m}，点击切换`);
+    btn.title = `母体产出倍数 x${m}（产出 Lv.${m} 子件，每次消耗 ${m} 能量；点击切换，当前最高 x${max}）`;
+    btn.setAttribute('aria-label', `母体产出倍数 x${m}，产出子件等级 Lv.${m}，点击切换`);
   }
 
   function renderTop() {
@@ -328,8 +328,9 @@ export function initUI(game) {
     if (cell.mother) {
       const max = motherMaxLevelOf(cell.kind);
       const mult = game.currentMultiplier();
-      const segs = [`再点产出「${itemName(cell.kind, 1)} Lv.1」${mult > 1 ? ` ×${mult}` : ''}`];
-      if (cell.level >= 2) segs.push(`额外产出「${itemName(cell.kind, cell.level)} Lv.${cell.level}」`);
+      const outLv = Math.max(1, Math.min(maxLevelOf(cell.kind), mult));
+      const segs = [`再点产出「${itemName(cell.kind, outLv)} Lv.${outLv}」（消耗 ${mult} 能量）`];
+      if (outLv < mult) segs.push(`该链最高 Lv.${maxLevelOf(cell.kind)}`);
       if (cell.level < max) segs.push(`同级同类母体可合并升级为「${motherName(cell.kind, cell.level + 1)}」`);
       else segs.push('已达母体最高级');
       return {
@@ -698,7 +699,7 @@ export function initUI(game) {
     const info = game.upgradeInfo();
     $('upLv').textContent = `Lv.${info.level}`;
     $('upCap').textContent = String(maxEnergyFor(info.level));
-    $('upProd').textContent = String(productionFor(info.level));
+    $('upProd').textContent = '1 个';
     $('upCost').textContent = info.maxed ? '已满级' : `${info.cost} 金币`;
 
     let note = '';
@@ -712,7 +713,7 @@ export function initUI(game) {
     } else if (info.level === 1) {
       note = `升级后解锁世界树与第二卷「生命的诞生」；能量上限保持 ${maxEnergyFor(2)}。`;
     } else {
-      note = `升级后母体单次产出 ${productionFor(info.level + 1)}（每 3 级 +1）；能量上限保持 ${maxEnergyFor(info.level + 1)}。`;
+      note = `升级后世界树等级 +1；母体每次产出 1 个子件，等级由倍数按钮决定（不超过该链最高级）；能量上限保持 ${maxEnergyFor(info.level + 1)}。`;
     }
     $('upNote').textContent = note;
     const btn = $('btnUpgrade');
@@ -853,7 +854,7 @@ export function initUI(game) {
   }
 
   // ---------- events ----------
-  // 母体两段式点击：首次点击选中，再点已选中的母体产出；选中后点同级同类母体合并升级
+  // 母体两段式点击：首次点击选中，之后每次点击产出；选中保持，点其它部件切换/丢失选中
   board.addEventListener('contextmenu', (e) => e.preventDefault());
 
   board.addEventListener('click', (e) => {
@@ -866,14 +867,20 @@ export function initUI(game) {
     const res = game.clickCell(r, c);
     if (res && res.target) {
       lastPop = { r: res.target.r, c: res.target.c };
-      focused = { r: res.target.r, c: res.target.c };
+      const stillMotherSelected =
+        wasMother && res.ok && game.selected && game.selected.r === r && game.selected.c === c;
+      focused = stillMotherSelected ? { r, c } : { r: res.target.r, c: res.target.c };
     } else if (game.state.cells[cellIndex(r, c)]) {
       focused = { r, c };
     }
     processEvents(res.events || []);
-    if (wasMother && res && res.ok && res.kind === 'selectMother' && !motherHintShown) {
+    if (wasMother && res && res.ok && res.kind === 'selectMother' && before && !motherHintShown) {
       motherHintShown = true;
-      showToast('母体已选中：再点一次产出；点同级同类母体可合并升级', 2600);
+      const outLv = Math.max(1, Math.min(maxLevelOf(before.kind), game.currentMultiplier()));
+      showToast(
+        `母体已选中：后续每次点击产出「${itemName(before.kind, outLv)} Lv.${outLv}」；点其它部件会取消选中`,
+        2600,
+      );
     }
     renderAll();
   });
