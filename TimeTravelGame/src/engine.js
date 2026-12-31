@@ -19,6 +19,8 @@ import {
   motherName,
   motherIcon,
   motherMaxLevelOf,
+  KIND_NAMES,
+  RECIPES,
 } from './data.js';
 import {
   EPOCHS,
@@ -60,6 +62,8 @@ export {
   motherName,
   motherIcon,
   motherMaxLevelOf,
+  KIND_NAMES,
+  RECIPES,
   fogCostFor,
   tileId,
 };
@@ -126,6 +130,7 @@ export function createInitialState(now = Date.now()) {
     world: createWorldState(),
     sky: createSkyState(),
     catalog: defaultCatalog(),
+    codex: { unlocked: [] },
   };
 }
 
@@ -338,6 +343,30 @@ function normalizeWarehouse(parsed, capacity) {
   return out;
 }
 
+function normalizeCodex(parsed) {
+  const out = new Set();
+  const src =
+    parsed && parsed.codex && Array.isArray(parsed.codex.unlocked) ? parsed.codex.unlocked : [];
+  for (const key of src) {
+    if (typeof key !== 'string') continue;
+    const parts = key.split(':');
+    if (parts[0] === 'mother' && parts.length === 3) {
+      const [, kind, lvStr] = parts;
+      const lv = Math.floor(Number(lvStr) || 0);
+      if (!MOTHER_KINDS.has(kind) || lv < 1 || lv > motherMaxLevelOf(kind)) continue;
+      out.add(`mother:${kind}:${lv}`);
+      continue;
+    }
+    if (parts.length === 2) {
+      const [kind, lvStr] = parts;
+      const lv = Math.floor(Number(lvStr) || 0);
+      if (!ITEM_KINDS.has(kind) || lv < 1 || lv > maxLevelOf(kind)) continue;
+      out.add(`${kind}:${lv}`);
+    }
+  }
+  return { unlocked: [...out] };
+}
+
 function normalizeState(parsed, nowMs) {
   const base = createInitialState(nowMs);
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return base;
@@ -404,6 +433,7 @@ function normalizeState(parsed, nowMs) {
     world: normalizeWorld(parsed),
     sky: normalizeSky(parsed),
     catalog: normalizeCatalog(parsed),
+    codex: normalizeCodex(parsed),
   };
 }
 
@@ -431,6 +461,14 @@ export class Game {
     this.state = normalizeState(parsed, nowMs);
     this.ensureLoops();
     this.selected = null;
+    const hadCodex = Boolean(
+      parsed && parsed.codex && Array.isArray(parsed.codex.unlocked) && parsed.codex.unlocked.length,
+    );
+    this.scanCodex();
+    if (!hadCodex && this.state.maxLevel > 0) {
+      const top = Math.min(this.state.maxLevel, maxLevelOf('dust'));
+      for (let lv = 1; lv <= top; lv += 1) this.markSeen('dust', lv);
+    }
     this.applyOfflineEnergy();
     this.save();
   }
@@ -443,6 +481,93 @@ export class Game {
 
   toast(text, ms = 1800) {
     return { type: 'toast', text, ms };
+  }
+
+  // ---------- 图鉴 ----------
+  markSeen(kind, level, mother = false) {
+    if (!ITEM_KINDS.has(kind)) return;
+    const lv = Math.floor(Number(level) || 0);
+    const isMother = Boolean(mother) && MOTHER_KINDS.has(kind);
+    const cap = isMother ? motherMaxLevelOf(kind) : maxLevelOf(kind);
+    if (lv < 1 || lv > cap) return;
+    const key = isMother ? `mother:${kind}:${lv}` : `${kind}:${lv}`;
+    if (!this.state.codex || !Array.isArray(this.state.codex.unlocked)) {
+      this.state.codex = { unlocked: [] };
+    }
+    if (!this.state.codex.unlocked.includes(key)) this.state.codex.unlocked.push(key);
+  }
+
+  scanCodex() {
+    const scan = (cells) => {
+      if (!Array.isArray(cells)) return;
+      for (const cell of cells) {
+        if (!cell || cell.kind === 'frozen') continue;
+        if (ITEM_KINDS.has(cell.kind)) this.markSeen(cell.kind, cell.level, Boolean(cell.mother));
+      }
+    };
+    scan(this.state.cells);
+    scan(this.state.vol1Backup);
+    scan(this.state.vol2Backup);
+    for (const stack of this.state.warehouse || []) {
+      if (stack && ITEM_KINDS.has(stack.kind)) this.markSeen(stack.kind, stack.level, Boolean(stack.mother));
+    }
+  }
+
+  codexView() {
+    const unlocked = new Set(
+      this.state.codex && Array.isArray(this.state.codex.unlocked) ? this.state.codex.unlocked : [],
+    );
+    const chains = ['dust', 'cell', 'nerve', 'vessel', 'worm', 'annelid'].map((kind) => {
+      const levels = [];
+      for (let lv = 1; lv <= maxLevelOf(kind); lv += 1) {
+        levels.push({
+          kind,
+          level: lv,
+          name: itemName(kind, lv),
+          icon: itemIcon(kind, lv),
+          unlocked: unlocked.has(`${kind}:${lv}`),
+          mother: false,
+        });
+      }
+      const mothers = [];
+      for (let lv = 1; lv <= motherMaxLevelOf(kind); lv += 1) {
+        mothers.push({
+          kind,
+          level: lv,
+          name: motherName(kind, lv),
+          icon: motherIcon(kind, lv),
+          unlocked: unlocked.has(`mother:${kind}:${lv}`),
+          mother: true,
+        });
+      }
+      const total = levels.length + mothers.length;
+      const got = [...mothers, ...levels].filter((x) => x.unlocked).length;
+      return {
+        kind,
+        title: `${KIND_NAMES[kind]}链`,
+        volume: kind === 'dust' ? 1 : 2,
+        levels,
+        mothers,
+        got,
+        total,
+      };
+    });
+    const recipes = RECIPES.map((r) => ({
+      a: r.a,
+      b: r.b,
+      out: r.out,
+      level: 1,
+      gain: r.gain,
+      aName: KIND_NAMES[r.a],
+      bName: KIND_NAMES[r.b],
+      outName: KIND_NAMES[r.out],
+    }));
+    return {
+      chains,
+      recipes,
+      got: chains.reduce((sum, c) => sum + c.got, 0),
+      total: chains.reduce((sum, c) => sum + c.total, 0),
+    };
   }
 
   // ---------- Task loop / warehouse ----------
@@ -477,7 +602,23 @@ export class Game {
     return this.state.loops[vol];
   }
 
-  taskTextFor(candidate, volume) {
+  taskTextFor(items, volume) {
+    const list = Array.isArray(items) ? items : [items];
+    if (list.length > 1) {
+      const body = list
+        .map((it) => `${itemName(it.kind, it.level)}（Lv.${it.level}）×${it.count}`)
+        .join('、');
+      const recipeItem = list.find((it) => it.kind === 'worm' || it.kind === 'annelid');
+      let hint = '';
+      if (recipeItem) {
+        hint =
+          recipeItem.kind === 'worm'
+            ? ' · 线虫由同级细胞+神经合成'
+            : ' · 环节动物由同级线虫+血管合成';
+      }
+      return `组合订单：${body}${hint}`;
+    }
+    const candidate = list[0];
     const name = itemName(candidate.kind, candidate.level);
     const lvTag = `（Lv.${candidate.level}）`;
     if (candidate.kind === 'worm') {
@@ -509,15 +650,39 @@ export class Game {
       }
     }
     const pool = this.shuffle(candidates);
+    const comboCount = Math.min(size, r <= 1 ? 2 : 3);
+    const comboSlots = new Set(
+      this.shuffle(Array.from({ length: size }, (_, i) => i)).slice(0, comboCount),
+    );
+    const tripleSlot = r >= 3 ? this.shuffle([...comboSlots])[0] : -1;
+    const unitValue = (it) =>
+      volume === 2 ? Math.round((3 + it.level * 2) * 1.5) : 3 + it.level * 2;
     const tasks = [];
     for (let i = 0; i < size; i += 1) {
       const c = pool[i % pool.length];
-      const base = volume === 2 ? Math.round((3 + c.level * 2) * 1.5) : 3 + c.level * 2;
+      const items = [{ kind: c.kind, level: c.level, count: c.count }];
+      if (comboSlots.has(i)) {
+        const want = i === tripleSlot ? 2 : 1;
+        const extras = this.shuffle(
+          candidates.filter((x) => !(x.kind === c.kind && x.level === c.level)),
+        );
+        for (const e of extras) {
+          if (items.length >= 1 + want) break;
+          if (items.some((it) => it.kind === e.kind && it.level === e.level)) continue;
+          items.push({ kind: e.kind, level: e.level, count: 1 });
+        }
+      }
+      let gold = 0;
+      items.forEach((it, idx) => {
+        gold += idx === 0 ? unitValue(it) : Math.round(unitValue(it) * 0.8);
+      });
+      if (items.length > 1) gold += 2;
+      gold += r - 1;
       tasks.push({
         id: `r${r}-t${i + 1}`,
-        items: [{ kind: c.kind, level: c.level, count: c.count }],
-        gold: base + (r - 1),
-        text: this.taskTextFor(c, volume),
+        items,
+        gold,
+        text: this.taskTextFor(items, volume),
       });
     }
     return tasks;
@@ -552,6 +717,7 @@ export class Game {
     const level = Math.max(1, Math.min(cap, Math.floor(Number(item.level) || 1)));
     const cell = { kind: item.kind, level };
     if (mother) cell.mother = true;
+    this.markSeen(cell.kind, level, mother);
     const idx = this.state.cells.findIndex((c) => c === null);
     if (idx >= 0) {
       this.state.cells[idx] = cell;
@@ -780,6 +946,7 @@ export class Game {
       text: node.text,
       gold: node.gold,
       items,
+      combo: items.length > 1,
       ready,
       done: false,
       canSubmit: ready,
@@ -953,6 +1120,7 @@ export class Game {
         const newLevel = Math.min(maxM, cell.level + 1);
         this.state.cells[sIdx] = null;
         this.state.cells[idx] = { kind: cell.kind, level: newLevel, mother: true };
+        this.markSeen(cell.kind, newLevel, true);
         this.selected = null;
         this.save();
         return {
@@ -1008,6 +1176,7 @@ export class Game {
       this.state.cells[sIdx] = null;
       this.state.cells[idx] = { kind: 'dust', level: 2 };
       this.state.maxLevel = Math.max(this.state.maxLevel, 2);
+      this.markSeen('dust', 2);
       this.selected = null;
       const events = [];
       const dropped = this.dropGold(2, 'dust');
@@ -1047,6 +1216,7 @@ export class Game {
         this.state.cells[idx] = { kind: cell.kind, level: newLevel };
         this.selected = null;
         this.state.maxLevel = Math.max(this.state.maxLevel, newLevel);
+        this.markSeen(cell.kind, newLevel);
         const events = [];
         const dropped = this.dropGold(newLevel, cell.kind);
         if (dropped > 0) events.push(this.toast(`掉落奖励：+${dropped} 金币`, 1600));
@@ -1078,6 +1248,7 @@ export class Game {
       this.state.cells[idx] = { kind: recipe.out, level: recipe.level };
       this.selected = null;
       this.updateMaxLevel(recipe.level);
+      this.markSeen(recipe.out, recipe.level);
       this.state.gold += recipe.gain;
       const events = [
         this.toast(

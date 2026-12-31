@@ -385,6 +385,120 @@ test('存档读取：保存后重新加载，循环轮次、任务与仓库内�
   assert.equal(game2.warehouseCount(), 3);
 });
 
+test('多物品订单：本轮含组合订单，需集齐全部物品才可提交', () => {
+  const game = newGame();
+  const tasks = game.state.loops[1].tasks;
+  const combos = tasks.filter((t) => t.items.length > 1);
+  assert.equal(combos.length, 2, '第 1 轮应有 2 个组合订单');
+  for (const combo of combos) {
+    assert.ok(combo.text.startsWith('组合订单：'));
+    const keys = combo.items.map((it) => `${it.kind}:${it.level}`);
+    assert.equal(new Set(keys).size, keys.length, '组合订单内物品不可重复');
+  }
+  assert.ok(
+    game.generateRoundTasks(1, 3).some((t) => t.items.length === 3),
+    '第 3 轮起应出现三物品组合订单',
+  );
+
+  const combo = combos[0];
+  const goldBefore = game.state.gold;
+  // 只放入第一种物品：不能提交
+  for (let k = 0; k < combo.items[0].count; k += 1) {
+    const slot = place(game);
+    game.state.cells[cellIndex(slot.r, slot.c)] = {
+      kind: combo.items[0].kind,
+      level: combo.items[0].level,
+    };
+  }
+  let res = game.submitTask(combo.id);
+  assert.equal(res.ok, false);
+  assert.equal(res.reason, 'missing');
+  assert.equal(game.state.gold, goldBefore);
+  assert.equal(game.state.loops[1].tasks.length, 12);
+
+  // 补齐其余物品：可提交，全部物品被清除
+  for (let i = 1; i < combo.items.length; i += 1) {
+    const it = combo.items[i];
+    for (let k = 0; k < it.count; k += 1) {
+      const slot = place(game);
+      game.state.cells[cellIndex(slot.r, slot.c)] = { kind: it.kind, level: it.level };
+    }
+  }
+  const node = game.taskNodeView(combo);
+  assert.equal(node.combo, true);
+  assert.equal(node.ready, true);
+  res = game.submitTask(combo.id);
+  assert.equal(res.ok, true);
+  assert.equal(res.gold, combo.gold);
+  assert.equal(game.state.gold, goldBefore + combo.gold);
+  for (const it of combo.items) {
+    assert.equal(game.boardCount(it.kind, it.level), 0);
+  }
+});
+
+test('图鉴：初始解锁碎石子母体，产出/合成/母体升级后逐级解锁并持久化', () => {
+  let raw = null;
+  const storage = {
+    read: () => raw,
+    write: (v) => {
+      raw = String(v);
+    },
+  };
+  let t = 1_700_000_000_000;
+  const now = () => t;
+  const game = new Game({ storage, now, random: () => 0 });
+
+  let view = game.codexView();
+  assert.equal(view.total, 38);
+  assert.equal(view.chains.length, 6);
+  assert.equal(view.recipes.length, 2);
+  const dust = () => game.codexView().chains.find((c) => c.kind === 'dust');
+  assert.equal(dust().mothers[0].unlocked, true, '初始母体应解锁');
+  assert.equal(dust().levels[0].unlocked, false, '未产出的子件不应解锁');
+  assert.equal(view.got, 1);
+
+  // 母体产出碎石子 Lv1
+  game.clickCell(4, 3);
+  game.clickCell(4, 3);
+  assert.equal(dust().levels[0].unlocked, true);
+
+  // 两个碎石子 Lv1 合成 → 解锁 Lv2
+  const a = put(game, 'dust', 1);
+  const b = put(game, 'dust', 1);
+  game.selected = null;
+  game.clickCell(a.r, a.c);
+  const merged = game.clickCell(b.r, b.c);
+  assert.equal(merged.kind, 'merge');
+  assert.equal(dust().levels[1].unlocked, true);
+
+  // 母体合并升级 → 解锁母体 Lv2
+  game.state.cells[cellIndex(4, 2)] = { kind: 'dust', level: 1, mother: true };
+  game.selected = null;
+  game.clickCell(4, 3);
+  const motherMerge = game.clickCell(4, 2);
+  assert.equal(motherMerge.kind, 'motherMerge');
+  assert.equal(dust().mothers[1].unlocked, true);
+
+  // 配方合成解锁线虫
+  const c = put(game, 'cell', 1);
+  const n = put(game, 'nerve', 1);
+  game.selected = null;
+  game.clickCell(c.r, c.c);
+  const recipe = game.clickCell(n.r, n.c);
+  assert.equal(recipe.kind, 'recipe');
+  const worm = game.codexView().chains.find((x) => x.kind === 'worm');
+  assert.equal(worm.levels[0].unlocked, true);
+
+  // 重新加载后图鉴解锁记录保留
+  game.save();
+  const reloaded = new Game({ storage, now, random: () => 0 });
+  const wormAfter = reloaded.codexView().chains.find((x) => x.kind === 'worm');
+  const dustAfter = reloaded.codexView().chains.find((x) => x.kind === 'dust');
+  assert.equal(wormAfter.levels[0].unlocked, true);
+  assert.equal(dustAfter.levels[1].unlocked, true);
+  assert.equal(dustAfter.mothers[1].unlocked, true);
+});
+
 test('回归：冰冻格解冻、能量不足、升级解锁第二卷、第二卷任务池', () => {
   const game = newGame();
   // 冰冻格（0,0）用碎石子 Lv1 解冻

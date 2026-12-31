@@ -196,7 +196,9 @@ export function initUI(game) {
   }
 
   function taskCardHtml(node, idx) {
-    const cls = ['task-card', node.ready ? 'ready' : 'waiting'].join(' ');
+    const cls = ['task-card', node.ready ? 'ready' : 'waiting', node.combo ? 'combo' : '']
+      .filter(Boolean)
+      .join(' ');
     const req = node.items
       .map(
         (it) =>
@@ -204,9 +206,10 @@ export function initUI(game) {
       )
       .join('');
     const foot = node.ready ? '点击提交' : '集齐后可提交';
+    const comboTag = node.combo ? '<i class="tc-combo">组合</i>' : '';
     return `<button class="${cls}" type="button" data-task="${node.id}" title="${node.text}">
       <span class="tc-top">
-        <span class="tc-no">#${idx + 1}</span>
+        <span class="tc-no">#${idx + 1}${comboTag}</span>
         <span class="tc-rw">+${node.gold} 🪙</span>
       </span>
       <span class="tc-body">${req}</span>
@@ -744,7 +747,7 @@ export function initUI(game) {
   // ---------- views & render ----------
   function setView(view) {
     activeView = view;
-    for (const name of ['merge', 'earth', 'sky', 'timeline']) {
+    for (const name of ['merge', 'earth', 'sky', 'timeline', 'codex']) {
       const sec = $(`view${name.charAt(0).toUpperCase()}${name.slice(1)}`);
       if (sec) sec.classList.toggle('active', name === view);
       const btn = document.querySelector(`#nav button[data-nav="${name}"]`);
@@ -782,6 +785,46 @@ export function initUI(game) {
       .join('');
   }
 
+  function renderCodex() {
+    const view = game.codexView();
+    const prog = $('codexProgress');
+    if (prog) prog.textContent = `已解锁 ${view.got}/${view.total}`;
+    const list = $('codexList');
+    if (!list) return;
+    const secs = view.chains
+      .map((ch) => {
+        const cards = [...ch.mothers, ...ch.levels]
+          .map(
+            (it) => `<div class="codex-card${it.unlocked ? ' on' : ' off'}${it.mother ? ' mother' : ''}">
+              <span class="cc-ico">${it.unlocked ? it.icon : '❔'}</span>
+              <b class="cc-name">${it.unlocked ? it.name : '？？？'}</b>
+              <span class="cc-lv">${it.mother ? '母体 ' : ''}Lv.${it.level}${it.unlocked ? '' : ' · 未解锁'}</span>
+            </div>`,
+          )
+          .join('');
+        return `<section class="codex-sec">
+          <div class="codex-sec-head">
+            <b>${ch.title}</b>
+            <span>${ch.volume === 2 ? '第二卷' : '第一卷'} · ${ch.got}/${ch.total}</span>
+          </div>
+          <div class="codex-grid">${cards}</div>
+        </section>`;
+      })
+      .join('');
+    const rs = view.recipes
+      .map(
+        (r) =>
+          `<div class="codex-recipe-row">
+            <i>${itemIcon(r.a, r.level)}</i><b>${r.aName}</b><em>+</em><i>${itemIcon(r.b, r.level)}</i><b>${r.bName}</b><em>→</em><span>${r.outName}（同级 · +${r.gain} 金币）</span>
+          </div>`,
+      )
+      .join('');
+    list.innerHTML = `${secs}<section class="codex-sec codex-recipe-sec">
+      <div class="codex-sec-head"><b>同级合成配方</b><span>双方等级需一致，产出同级</span></div>
+      ${rs}
+    </section>`;
+  }
+
   function renderAll() {
     renderTop();
     renderVolume();
@@ -792,6 +835,7 @@ export function initUI(game) {
     renderEarth();
     renderSky();
     renderTimeline();
+    renderCodex();
     refreshOpenModal();
   }
 
